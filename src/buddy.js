@@ -106,6 +106,15 @@ export function drawBuddy(ctx, b, t, opts = {}) {
       ctx.beginPath(); ctx.arc(ex + Math.cos(la) * 3, ey + Math.sin(la) * 4, 4, 0, Math.PI * 2); ctx.fill();
     }
   }
+  if (opts.crown) {
+    // a crown, for having done every puzzle
+    ctx.fillStyle = '#ffc93c'; ctx.strokeStyle = '#d99a00'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 20, y - 22); ctx.lineTo(x - 22, y - 42); ctx.lineTo(x - 10, y - 32); ctx.lineTo(x, y - 46);
+    ctx.lineTo(x + 10, y - 32); ctx.lineTo(x + 22, y - 42); ctx.lineTo(x + 20, y - 22); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e63946'; ctx.beginPath(); ctx.arc(x, y - 30, 3.5, 0, Math.PI * 2); ctx.fill();
+  }
   // mouth: a big smile when cheering
   ctx.strokeStyle = '#7a3e00'; ctx.lineWidth = 3;
   ctx.beginPath();

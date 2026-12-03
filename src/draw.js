@@ -1,5 +1,6 @@
 // Drawing the workshop, parts, wires and toys, in board units (1000 × 750).
 import { KINDS, inputPort, outputPort, ALL_TOYS } from './circuit.js';
+import { shelfSee } from './puzzles.js';
 
 export const W = 1000;
 export const H = 750;
@@ -245,8 +246,9 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
     }
     case 'eye': {
       // A matcher: its window shows the one thing it matches. A colour is a
-      // paintbrush and a stroke of that paint; a shape is a hole cut in a board, like a shape
-      // sorter. When the toy in front fits, the toy shows in the window.
+      // paintbrush and a stroke of that paint; a shape is a hole cut in a
+      // board, like a shape sorter. When the toy in front matches, the box
+      // glows (and a shape's toy shows in its hole).
       const see = part.see || {};
       if (part.out) { ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 0; }
       fillR(ctx, left, top, k.w, k.h, 20, part.out ? '#ffc93c' : '#596273');
@@ -267,7 +269,8 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
           ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         }
       }
-      if (part.out && opts.toy) drawToy(ctx, opts.toy, x, y, 24);
+      // a toy that fits shows in a shape's hole; a colour just glows
+      if (part.out && opts.toy && see.shape) drawToy(ctx, opts.toy, x, y, 24);
       if (part.tunable || (part.item && part.item.tunable)) {
         // a round-arrow badge: tap me to change what I look for
         const bx = left + k.w - 4, by = top + k.h - 4;
@@ -488,19 +491,18 @@ export function drawGoalCard(ctx, puzzle, progress, t) {
     }
     ctx.globalAlpha = 1;
   } else {
-    // remember: a red toy goes by under a red matcher, the lamp lights,
-    // and it stays lit after the toy has gone
-    const cyc = t % 6, bx = -300 + cyc * 160;
-    const sees = Math.abs(bx + 90) < 50;
-    lamp.out = bx > -90 && cyc < 5.6;
+    // remember: a red toy goes by under a red matcher and the lamp lights;
+    // then other toys go by, and the lamp stays lit
+    const cyc = t % 9, row = [{ color: 'red', shape: 'ball' }, { color: 'blue', shape: 'star' }, { color: 'yellow', shape: 'block' }];
+    const x0 = -330 + cyc * 120;
+    lamp.out = x0 > -90 && cyc < 8.6;
+    const sees = Math.abs(x0 + 90) < 50;
     ctx.fillStyle = '#4a4f57'; ctx.fillRect(-260, 125, 520, 22);
-    drawPart(ctx, { kind: 'eye', x: -90, y: -40, see: { color: 'red' }, out: sees }, [], t, { toy: { color: 'red', shape: 'ball' } });
-    if (bx < 280) drawToy(ctx, { color: 'red', shape: 'ball' }, bx, 100, 26);
-    if (lamp.out) {
-      // a pin: it's held on
-      ctx.fillStyle = '#596273';
-      ctx.beginPath(); ctx.arc(150, -78, 9, 0, Math.PI * 2); ctx.fill();
-    }
+    drawPart(ctx, { kind: 'eye', x: -90, y: -40, see: { color: 'red' }, out: sees }, [], t);
+    row.forEach((toy, i) => {
+      const tx = x0 - i * 170;
+      if (tx > -280 && tx < 280) drawToy(ctx, toy, tx, 100, 26);
+    });
   }
   drawPart(ctx, lamp, [lamp.out], t);
   ctx.restore();
@@ -604,16 +606,19 @@ export function drawDemo(ctx, demo, t) {
 // then the maker and the workbench at the right.
 export function topButtons(count, custom) {
   const out = [];
-  for (let i = 0; i < count; i++) out.push({ key: i, x: 44 + i * 54, y: 34, r: 22 });
-  for (let i = 0; i < custom; i++) out.push({ key: `c${i}`, x: 44 + (count + i) * 54 + 10, y: 34, r: 22 });
+  for (let i = 0; i < count; i++) out.push({ key: i, x: 40 + i * 51, y: 34, r: 22 });
+  for (let i = 0; i < custom; i++) out.push({ key: `c${i}`, x: 40 + (count + i) * 51 + 8, y: 34, r: 22 });
+  out.push({ key: 'party', x: W - 200, y: 34, r: 27 });
   out.push({ key: 'maker', x: W - 128, y: 34, r: 27 });
   out.push({ key: 'bench', x: W - 56, y: 34, r: 27 });
   return out;
 }
 
-export function drawTop(ctx, current, done, custom) {
+export function drawTop(ctx, current, done, custom, t = 0) {
+  const all = done.every(Boolean);
   for (const b of topButtons(done.length, custom)) {
     const on = b.key === current;
+    if (b.key === 'party') { drawPresent(ctx, b, all, on, t); continue; }
     const isCustom = typeof b.key === 'string' && b.key[0] === 'c';
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
     ctx.fillStyle = on ? '#3a3f63' : b.key === 'bench' ? '#ffe8b3' : b.key === 'maker' ? '#e3d7ff' : isCustom ? '#efe6ff' : '#ffffff';
@@ -645,6 +650,24 @@ export function drawTop(ctx, current, done, custom) {
   }
 }
 
+// The party room's button: a wrapped present, greyed out until every
+// puzzle is done; then it's bright and gives a little wiggle now and then.
+function drawPresent(ctx, b, open, on, t) {
+  ctx.save();
+  ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+  ctx.fillStyle = on ? '#3a3f63' : open ? '#ffe3ee' : '#eef1f4'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = open ? '#ff8fab' : '#c9d0d8'; ctx.stroke();
+  ctx.translate(b.x, b.y + 2);
+  if (open && !on) ctx.rotate(Math.sin(t * 9) * 0.15 * Math.max(0, Math.sin(t * 1.3) - 0.6) * 2.5);
+  ctx.globalAlpha = open ? 1 : 0.4;
+  const box = open ? '#e63946' : '#9aa3ad', ribbon = open ? '#ffc93c' : '#c9d0d8';
+  fillR(ctx, -14, -6, 28, 20, 3, box);
+  fillR(ctx, -16, -12, 32, 8, 3, box);
+  ctx.fillStyle = ribbon; ctx.fillRect(-3, -12, 6, 26);
+  ctx.beginPath(); ctx.ellipse(-6, -15, 6, 4, -0.5, 0, Math.PI * 2); ctx.ellipse(6, -15, 6, 4, 0.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
 // The shelf of loose parts down the left. slots: [{ item, count }].
 export function shelfCells(slots) {
   const cols = slots.length > 6 ? 2 : 1;
@@ -670,7 +693,7 @@ export function drawShelf(ctx, slots, t, unlimited) {
     ctx.save();
     ctx.globalAlpha = c.count ? 1 : 0.25;
     ctx.translate(c.x, c.y); ctx.scale(c.scale, c.scale); ctx.translate(-c.x, -c.y);
-    drawPart(ctx, { ...c.item, x: c.x, y: c.y, out: false }, [false, false], t);
+    drawPart(ctx, { ...c.item, see: shelfSee(c.item, t), x: c.x, y: c.y, out: false }, [false, false], t);
     ctx.restore();
     if (!unlimited && c.count > 1) {
       ctx.beginPath(); ctx.arc(c.x + 38, c.y - 26, 14, 0, Math.PI * 2);

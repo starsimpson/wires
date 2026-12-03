@@ -2,6 +2,7 @@
 // them out, places them, and joins them with wires. The board is
 // 1000 × 750 units.
 //
+// id names the puzzle in what's saved, so puzzles can be reordered.
 // goal says what finishes the puzzle:
 //   a function (toy) => true for the toys to catch: catch three of them
 //   'lamp':     light the lamp
@@ -25,6 +26,7 @@ const ball = { shape: 'ball' }, star = { shape: 'star' };
 
 export const PUZZLES = [
   {
+    id: 'lamp',
     goal: 'lamp',
     shelf: [{ kind: 'switch' }, { kind: 'lamp' }],
     guide: [
@@ -36,6 +38,13 @@ export const PUZZLES = [
     solution: { parts: [{ id: 's', kind: 'switch', pressed: true }, { id: 'l', kind: 'lamp' }], wires: [{ from: 's', to: 'l' }] },
   },
   {
+    id: 'blink',
+    goal: 'blink',
+    shelf: [{ kind: 'clock' }, { kind: 'lamp' }], teach: 'clock',
+    solution: { parts: [{ id: 'c', kind: 'clock' }, { id: 'l', kind: 'lamp' }], wires: [{ from: 'c', to: 'l' }] },
+  },
+  {
+    id: 'all',
     goal: () => true, belt: true, grabber: true,
     shelf: [{ kind: 'switch' }],
     guide: [
@@ -46,6 +55,7 @@ export const PUZZLES = [
     solution: { parts: [{ id: 's', kind: 'switch', pressed: true }], wires: [{ from: 's', to: 'grab' }] },
   },
   {
+    id: 'red',
     goal: (t) => t.color === 'red', belt: true, grabber: true,
     shelf: [eye(red)],
     teach: 'eye',
@@ -56,17 +66,20 @@ export const PUZZLES = [
     solution: { parts: [{ id: 'e', ...eye(red) }], wires: [{ from: 'e', to: 'grab' }] },
   },
   {
+    id: 'star',
     goal: (t) => t.shape === 'star', belt: true, grabber: true,
     shelf: [eye(ball), eye(star)],
     solution: { parts: [{ id: 'e', ...eye(star) }], wires: [{ from: 'e', to: 'grab' }] },
   },
   {
+    id: 'notblue',
     goal: (t) => t.color !== 'blue', belt: true, grabber: true,
     // YES and NOT side by side, so NOT is seen as the opposite of YES
     shelf: [eye(blue), { kind: 'yes' }, { kind: 'not' }], teach: 'yesnot',
     solution: { parts: [{ id: 'e', ...eye(blue) }, { id: 'n', kind: 'not' }], wires: [{ from: 'e', to: 'n' }, { from: 'n', to: 'grab' }] },
   },
   {
+    id: 'redball',
     goal: (t) => t.color === 'red' && t.shape === 'ball', belt: true, grabber: true,
     shelf: [eye(red), eye(ball), { kind: 'and' }, { kind: 'or' }], teach: 'and',
     solution: {
@@ -75,6 +88,7 @@ export const PUZZLES = [
     },
   },
   {
+    id: 'yellowstar',
     goal: (t) => t.color === 'yellow' || t.shape === 'star', belt: true, grabber: true,
     shelf: [eye(yellow), eye(star), { kind: 'and' }, { kind: 'or' }], teach: 'or',
     solution: {
@@ -83,6 +97,7 @@ export const PUZZLES = [
     },
   },
   {
+    id: 'rednotstar',
     goal: (t) => t.color === 'red' && t.shape !== 'star', belt: true, grabber: true,
     shelf: [eye(red), eye(star), { kind: 'not' }, { kind: 'and' }, { kind: 'or' }],
     solution: {
@@ -91,11 +106,7 @@ export const PUZZLES = [
     },
   },
   {
-    goal: 'blink',
-    shelf: [{ kind: 'clock' }, { kind: 'lamp' }], teach: 'clock',
-    solution: { parts: [{ id: 'c', kind: 'clock' }, { id: 'l', kind: 'lamp' }], wires: [{ from: 'c', to: 'l' }] },
-  },
-  {
+    id: 'remember',
     goal: 'remember', belt: true,
     shelf: [eye(red), { kind: 'flipflop' }, { kind: 'lamp' }], teach: 'flipflop',
     solution: {
@@ -132,6 +143,10 @@ export const EYE_CYCLE = [
   { color: 'red' }, { color: 'blue' }, { color: 'yellow' },
   { shape: 'ball' }, { shape: 'block' }, { shape: 'star' }, {},
 ];
+
+// On the shelf, a matcher that can be changed slowly shows each thing it
+// can look for in turn, and comes off the shelf as the one showing.
+export const shelfSee = (item, t) => (item.tunable ? EYE_CYCLE[Math.floor(t / 1.3) % EYE_CYCLE.length] : item.see);
 
 // Shelf entries are "the same" when kind and what an eye sees match.
 export function sameItem(a, b) {

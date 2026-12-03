@@ -35,10 +35,12 @@ symbols, and each part shows what it does with a picture.
 - **Parts:**
   - a switch (tap it): grey when off, lit up when on;
   - **matchers**, boxes with a window: a shape cut-out for a shape, a
-    paintbrush and a stroke of paint for a colour. When the toy in front matches, the box glows and the
+    paintbrush and a stroke of paint for a colour. A colour matcher glows
+    when it sees its colour; a shape matcher also shows the toy in its hole. When the toy in front matches, the box glows and the
     toy shows in the window. Matchers with a purple round-arrow badge
     (on the workbench and in made-up puzzles) change what they look for
-    when tapped; the first time, a finger shows this;
+    when tapped; on the shelf they slowly show each thing they can look
+    for, and the first time one is out, a finger shows the tap;
   - AND, OR, YES, NOT and XOR, as gate symbols;
   - a flip-flop, drawn as a slider: power on the top input (arrow up)
     pushes the knob up and it lights; power on the bottom input (arrow
@@ -49,7 +51,8 @@ symbols, and each part shows what it does with a picture.
   - a lamp, a bell, and the grabber.
 - **The goal is shown in pictures.** For catching puzzles, a sign on the
   basket shows all nine toys with the ones it wants ringed in green. The
-  toy in front of the matchers is outlined on the sign. A puzzle is done
+  toy in front of the matchers is outlined on the sign, and toys queue up
+  behind the matchers so there's little waiting. A puzzle is done
   when the machine has done the right thing with all nine toys: caught
   each one the sign wants, and let each other one go by. Each gets a tick
   on the sign as it's proved (the toys not yet proved come along first).
@@ -57,8 +60,13 @@ symbols, and each part shows what it does with a picture.
   puzzles, a card at the top right shows a little moving picture of what
   should happen.
 - **Finishing** brings balloons, confetti or a rainbow (they take turns),
-  then a green arrow to the next puzzle. After the last one it leads to the
-  puzzle maker.
+  then a green arrow to the next puzzle not yet done.
+- **The party room** (the wrapped present, top right) stays wrapped and
+  greyed out until every puzzle is done. Finishing the last one sets off
+  everything at once and opens it, for good: a gold trophy with all the
+  stars, the buddy in a crown, balloons to pop, and the nine toys bouncing
+  along the floor, each playing a note when tapped. The buddy keeps its
+  crown everywhere after that.
 - **A hand shows how** on the first puzzles if nothing happens for a few
   seconds.
 - **Nothing can go wrong.** A toy caught by mistake just hops back out onto
@@ -74,10 +82,12 @@ symbols, and each part shows what it does with a picture.
 - Toys only stop in front of the matchers when something on the board could
   act on them; otherwise they roll straight by.
 
-The puzzles: light a lamp; catch everything; catch red; catch stars (one
-matcher of two is the right one); catch everything NOT blue (with YES on the shelf too); red AND ball;
-yellow OR star; red AND NOT star; make the lamp blink; keep the lamp on after
-a red toy has gone by (a flip-flop remembers).
+The puzzles: light a lamp; make the lamp blink (a clock); catch everything;
+catch red; catch stars (one matcher of two is the right one); catch
+everything NOT blue (with YES on the shelf too); red AND ball; yellow OR
+star; red AND NOT star; keep the lamp on after a red toy has gone by, while
+other toys pass (a flip-flop remembers; a matcher wired straight to the
+lamp lets it go out).
 
 ## Running it
 
@@ -112,6 +122,7 @@ offline after the first visit. It plays in either orientation.
 - `src/draw.js`: everything drawn, in board units (1000 × 750).
 - `src/buddy.js`: the buddy.
 - `src/party.js`: the celebrations.
+- `src/partyroom.js`: the party room.
 - `src/sound.js`: a few tones made with Web Audio (no sound files).
 - `src/main.js`: touch, the belt and the grabber, saving, and the screen
   layout. `window.wires.advance(seconds)` runs the game forward from the
