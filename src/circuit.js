@@ -76,7 +76,10 @@ export function tick(machine, toy) {
         if (ins[1]) p.memory = false;
         else if (ins[0]) p.memory = true;
         return !!p.memory;
-      case 'clock': return Math.floor(machine.ticks / CLOCK_TICKS) % 2 === 0;
+      case 'clock':
+        // the hand goes once round every two halves: on in the first half
+        p.phase = (machine.ticks % (2 * CLOCK_TICKS)) / (2 * CLOCK_TICKS);
+        return p.phase < 0.5;
       case 'delay': {
         // a row of little lights carrying the signal along
         p.line = p.line || Array(DELAY_TICKS).fill(false);

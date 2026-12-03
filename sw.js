@@ -1,9 +1,9 @@
 // Keeps a copy of the app so it opens without a network connection.
 // Network first (so changes show up), falling back to the saved copy.
-const CACHE = 'wires-v2';
+const CACHE = 'wires-v3';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png',
-  'src/main.js', 'src/circuit.js', 'src/puzzles.js', 'src/draw.js', 'src/sound.js',
+  'src/main.js', 'src/circuit.js', 'src/puzzles.js', 'src/draw.js', 'src/sound.js', 'src/buddy.js', 'src/party.js',
 ];
 
 self.addEventListener('install', (e) => {

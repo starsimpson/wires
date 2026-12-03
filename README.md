@@ -10,6 +10,17 @@ symbols, and each part shows what it does with a picture.
 
 ## Playing
 
+- **The buddy** (a little orange spark) is you on the board: it zips to
+  wherever you touch and rides on whatever you carry. It cheers when a
+  puzzle is done. Tap it to see the show of the puzzle's new part again.
+- **The first three puzzles teach themselves** the first time: everything
+  goes dim except the next thing to do, and a finger (with the buddy riding
+  along) shows it. Only that move works until it's done. While this is
+  showing, the buttons along the top need a long press, so a stray tap
+  doesn't lose the lesson.
+- **New parts get a little show** the first time they turn up: switches (or
+  toys) going into the part over and over, and a lamp showing what comes
+  out. Tap anywhere to close it.
 - **Take parts off the shelf** on the left and put them anywhere on the
   board. Nothing starts out placed. Some shelves have a spare part that isn't
   needed, so there is a choice to make. Drag a part back onto the shelf to
@@ -20,21 +31,27 @@ symbols, and each part shows what it does with a picture.
 - **Power glows orange** and sparks run along the wire, so you can see what
   the machine is "thinking". A gate's input lines turn orange when they are on.
 - **Parts:**
-  - a switch (tap it);
+  - a switch (tap it): grey when off, lit up when on;
   - **matchers**, boxes with a window: a shape cut-out for a shape, a blob of
     paint for a colour. When the toy in front matches, the box glows and the
     toy shows in the window. On the workbench and in made-up puzzles, tap a
     matcher to change what it looks for;
   - AND, OR, NOT and XOR, as gate symbols;
-  - a flip-flop (the green socket turns its light on, the red one off, and
-    it stays that way);
-  - a clock (its hand goes round and it turns on and off by itself);
+  - a flip-flop, drawn as a slider: power on the top input (arrow up)
+    pushes the knob up and it lights; power on the bottom input (arrow
+    down) pushes it down. It stays wherever it was last pushed;
+  - a clock: its hand goes round, and while the hand is in the shaded half,
+    the clock is on;
   - a delay (dots show the power passing along it);
   - a lamp, a bell, and the grabber.
-- **The card at the top right** shows the goal in pictures: for catching
-  puzzles, all nine toys with the ones to catch ringed in green. Three stars
-  fill in as you go. Finishing gives a "Yay!" and a green arrow to the next
-  puzzle.
+- **The goal is shown in pictures.** For catching puzzles, a sign on the
+  basket shows all nine toys with the ones it wants ringed in green, and
+  three round slots on the basket fill with the toys caught. For the lamp
+  puzzles, a card at the top right shows a little moving picture of what
+  should happen.
+- **Finishing** brings balloons, confetti or a rainbow (they take turns),
+  then a green arrow to the next puzzle. After the last one it leads to the
+  puzzle maker.
 - **A hand shows how** on the first puzzles if nothing happens for a few
   seconds.
 - **Nothing can go wrong.** A toy caught by mistake just hops back out onto
@@ -44,7 +61,9 @@ symbols, and each part shows what it does with a picture.
   green tick. The new puzzle gets its own button along the top (up to four)
   and a shelf of tunable matchers and gates.
 - **The workbench** (the toolbox) is free play with as many parts as you
-  like. What's built there is kept for next time.
+  like, and no goal. What's built there is kept for next time.
+- Toys only stop in front of the matchers when something on the board could
+  act on them; otherwise they roll straight by.
 
 The puzzles: light a lamp; catch everything; catch red; catch stars (one
 matcher of two is the right one); catch everything NOT blue; red AND ball;
@@ -82,6 +101,8 @@ offline after the first visit. It plays in either orientation.
 - `src/puzzles.js`: the puzzles as plain data: what is on the shelf, the
   goal, and one working answer (used only by the tests).
 - `src/draw.js`: everything drawn, in board units (1000 × 750).
+- `src/buddy.js`: the buddy.
+- `src/party.js`: the celebrations.
 - `src/sound.js`: a few tones made with Web Audio (no sound files).
 - `src/main.js`: touch, the belt and the grabber, saving, and the screen
   layout. `window.wires.advance(seconds)` runs the game forward from the

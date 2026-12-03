@@ -44,6 +44,16 @@ export function shapePath(ctx, shape, x, y, r) {
   else starPath(ctx, x, y, r * 1.15);
 }
 
+// A drop of paint, pointed at the top.
+export function dropPath(ctx, x, y, r) {
+  const cy = y + r * 0.35, ty = y - r * 1.4;
+  const d = cy - ty, off = Math.acos(r / d);
+  ctx.beginPath();
+  ctx.moveTo(x, ty);
+  ctx.arc(x, cy, r, -Math.PI / 2 + off, -Math.PI / 2 - off + Math.PI * 2);
+  ctx.closePath();
+}
+
 export function drawToy(ctx, toy, x, y, r = 28, alpha = 1) {
   ctx.save();
   ctx.globalAlpha *= alpha;
@@ -91,9 +101,32 @@ export function drawWorkshop(ctx, beltShift, withBelt) {
   ctx.setLineDash([]);
 }
 
-export function drawBasket(ctx, toys) {
+// The sign on a post over the basket: which toys it wants.
+export const SIGN = { x: 770, y: 286, w: 220, h: 168 };
+
+// The basket. With a goal (a catching puzzle), a sign on a post shows which
+// toys it wants, and three round slots on the front fill with the ones
+// caught, so it's plain how many more to go.
+export function drawBasket(ctx, toys, goal, caught = []) {
   const { x, y } = BASKET;
-  toys.slice(-7).forEach((t, i) => drawToy(ctx, t, x - 50 + (i % 4) * 32, y - 18 - Math.floor(i / 4) * 26, 18));
+  if (goal) {
+    const c = SIGN;
+    fillR(ctx, x - 7, c.y + c.h - 6, 14, y - 20 - (c.y + c.h - 6), 4, '#a06c2c');
+    fillR(ctx, c.x, c.y, c.w, c.h, 18, '#ffffff');
+    ctx.lineWidth = 6; ctx.strokeStyle = '#b07a38'; rrect(ctx, c.x, c.y, c.w, c.h, 18); ctx.stroke();
+    ALL_TOYS.forEach((toy, i) => {
+      const tx = c.x + 44 + (i % 3) * 66, ty = c.y + 32 + Math.floor(i / 3) * 52;
+      const want = goal(toy);
+      if (want) {
+        ctx.beginPath(); ctx.arc(tx, ty, 23, 0, Math.PI * 2);
+        ctx.fillStyle = '#d8f5da'; ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = '#57b65d'; ctx.stroke();
+      }
+      drawToy(ctx, toy, tx, ty, 15, want ? 1 : 0.16);
+    });
+  }
+  const pile = goal ? [] : toys.slice(-7);
+  pile.forEach((t, i) => drawToy(ctx, t, x - 50 + (i % 4) * 32, y - 18 - Math.floor(i / 4) * 26, 18));
   ctx.fillStyle = '#c98f45';
   ctx.beginPath();
   ctx.moveTo(x - 80, y - 20); ctx.lineTo(x + 80, y - 20); ctx.lineTo(x + 62, y + 70); ctx.lineTo(x - 62, y + 70);
@@ -103,6 +136,15 @@ export function drawBasket(ctx, toys) {
   ctx.lineWidth = 4;
   for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x - 76 + i * 3, y + i * 22); ctx.lineTo(x + 76 - i * 3, y + i * 22); ctx.stroke(); }
   fillR(ctx, x - 86, y - 28, 172, 14, 7, '#b07a38');
+  if (goal) {
+    for (let i = 0; i < 3; i++) {
+      const sx = x - 46 + i * 46, sy = y + 22;
+      ctx.beginPath(); ctx.arc(sx, sy, 20, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff6e6'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#8a5a22'; ctx.setLineDash(caught[i] ? [] : [5, 5]); ctx.stroke(); ctx.setLineDash([]);
+      if (caught[i]) drawToy(ctx, caught[i], sx, sy, 14);
+    }
+  }
 }
 
 // A wire from an output port to an input port. Powered wires glow and
@@ -167,15 +209,22 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
     case 'switch': {
       fillR(ctx, left, top, k.w, k.h, 18, '#596273');
       ctx.shadowColor = 'transparent';
-      ctx.beginPath(); ctx.arc(x, y, 30, 0, Math.PI * 2);
-      ctx.fillStyle = part.pressed ? '#57d163' : '#d9534f';
+      // a push button: grey when off, lit up when on (no red or green, so
+      // it can't be mixed up with the toys' colours)
+      if (part.pressed) {
+        const g = ctx.createRadialGradient(x, y, 10, x, y, 50);
+        g.addColorStop(0, 'rgba(255,230,120,0.9)'); g.addColorStop(1, 'rgba(255,230,120,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 50, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.beginPath(); ctx.arc(x, y + (part.pressed ? 2 : 0), 30, 0, Math.PI * 2);
+      ctx.fillStyle = part.pressed ? '#ffe066' : '#aab3bf';
       ctx.fill();
-      ctx.lineWidth = 6; ctx.strokeStyle = part.pressed ? '#c8f7cc' : '#8c2b28'; ctx.stroke();
+      ctx.lineWidth = 6; ctx.strokeStyle = part.pressed ? '#f4a300' : '#3f4653'; ctx.stroke();
       break;
     }
     case 'eye': {
       // A matcher: its window shows the one thing it matches. A colour is a
-      // blob of paint; a shape is a hole cut in a board, like a shape
+      // drop of paint; a shape is a hole cut in a board, like a shape
       // sorter. When the toy in front fits, the toy shows in the window.
       const see = part.see || {};
       if (part.out) { ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 0; }
@@ -191,14 +240,11 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
       } else {
         fillR(ctx, wx, wy, ww, ww, 12, '#ffffff');
         if (see.color) {
-          ctx.fillStyle = TOY_COLORS[see.color];
-          ctx.beginPath();
-          for (let i = 0; i <= 16; i++) {
-            const a = (i / 16) * Math.PI * 2, r = 26 + (i % 2 ? 4 : -2) + Math.sin(i * 2.3) * 3;
-            if (i) ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); else ctx.moveTo(x + r, y);
-          }
-          ctx.closePath(); ctx.fill();
-          ctx.beginPath(); ctx.arc(x + 22, y + 28, 5, 0, Math.PI * 2); ctx.fill();
+          dropPath(ctx, x, y, 22);
+          ctx.fillStyle = TOY_COLORS[see.color]; ctx.fill();
+          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,0.5)';
+          ctx.beginPath(); ctx.ellipse(x - 8, y + 4, 4, 7, 0.3, 0, Math.PI * 2); ctx.fill();
         } else {
           ctx.setLineDash([6, 6]); ctx.lineWidth = 4; ctx.strokeStyle = '#9aa3ad';
           ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
@@ -251,41 +297,54 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
       break;
     }
     case 'flipflop': {
-      // memory: a big light that stays as it was left. Green input turns
-      // it on, red input turns it off.
+      // memory: a slider. Power on the top input (arrow up) pushes the knob
+      // up, and it lights; power on the bottom input (arrow down) pushes it
+      // down. It stays wherever it was last pushed.
       fillR(ctx, left, top, k.w, k.h, 18, '#596273');
       ctx.shadowColor = 'transparent';
       const on = !!part.memory;
+      const tx = x + 22, tTop = top + 12, tBot = top + k.h - 12;
+      fillR(ctx, tx - 20, tTop, 40, tBot - tTop, 20, '#2f3442');
+      // the "on" end of the track is tinted
+      ctx.save(); rrect(ctx, tx - 20, tTop, 40, tBot - tTop, 20); ctx.clip();
+      ctx.fillStyle = 'rgba(255,214,90,0.28)'; ctx.fillRect(tx - 20, tTop, 40, (tBot - tTop) / 2);
+      ctx.restore();
+      const want = on ? y - 26 : y + 26;
+      part.ky = part.ky == null ? want : part.ky + (want - part.ky) * 0.35;
       if (on) {
-        const g = ctx.createRadialGradient(x + 8, y, 6, x + 8, y, 50);
+        const g = ctx.createRadialGradient(tx, part.ky, 6, tx, part.ky, 44);
         g.addColorStop(0, 'rgba(255,230,120,0.9)'); g.addColorStop(1, 'rgba(255,230,120,0)');
-        ctx.fillStyle = g; ctx.fillRect(left, top, k.w, k.h);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(tx, part.ky, 44, 0, Math.PI * 2); ctx.fill();
       }
-      ctx.beginPath(); ctx.arc(x + 10, y, 30, 0, Math.PI * 2);
-      ctx.fillStyle = on ? '#ffe066' : '#3a3f4a'; ctx.fill();
-      ctx.lineWidth = 5; ctx.strokeStyle = on ? '#f4a300' : '#2a2e36'; ctx.stroke();
-      // a pin through it: it stays put
-      ctx.fillStyle = '#d9dee5';
-      ctx.beginPath(); ctx.arc(x + 10, y - 30, 7, 0, Math.PI * 2); ctx.fill();
-      [['#57d163', 0], ['#e5534b', 1]].forEach(([c, slot]) => {
-        const p = inputPort(part, slot);
-        ctx.beginPath(); ctx.arc(p.x + 34, p.y, 11, 0, Math.PI * 2);
-        ctx.fillStyle = c; ctx.fill();
-        ctx.lineWidth = 3; ctx.strokeStyle = ins[slot] ? '#fff3b0' : 'rgba(0,0,0,0.3)'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(tx, part.ky, 18, 0, Math.PI * 2);
+      ctx.fillStyle = on ? '#ffe066' : '#8d96a3'; ctx.fill();
+      ctx.lineWidth = 4; ctx.strokeStyle = on ? '#f4a300' : '#4a5160'; ctx.stroke();
+      // arrows by the inputs: up turns on, down turns off
+      [[-1, 0], [1, 1]].forEach(([dir, slot]) => {
+        const ay = y + dir * 30, ax = left + 36;
+        ctx.fillStyle = ins[slot] ? '#ff9f1c' : '#d5dbe3';
+        ctx.beginPath();
+        ctx.moveTo(ax, ay + dir * 12); ctx.lineTo(ax + 15, ay - dir * 9); ctx.lineTo(ax - 15, ay - dir * 9);
+        ctx.closePath(); ctx.fill();
       });
       break;
     }
     case 'clock': {
+      // While the hand is in the shaded half, the clock is on.
       ctx.beginPath(); ctx.arc(x, y, 46, 0, Math.PI * 2);
-      ctx.fillStyle = part.out ? '#fff3c4' : '#ffffff'; ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.fill();
       ctx.shadowColor = 'transparent';
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 46, -Math.PI / 2, Math.PI / 2); ctx.closePath();
+      ctx.fillStyle = part.out ? '#ffc861' : '#ffe3a8'; ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, 46, 0, Math.PI * 2);
       ctx.lineWidth = 7; ctx.strokeStyle = part.out ? '#ff9f1c' : '#596273'; ctx.stroke();
       ctx.fillStyle = '#596273';
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2;
         ctx.beginPath(); ctx.arc(x + Math.cos(a) * 36, y + Math.sin(a) * 36, i % 3 ? 2.5 : 4.5, 0, Math.PI * 2); ctx.fill();
       }
-      const a = t * Math.PI - Math.PI / 2;
+      const phase = part.phase != null ? part.phase : (t * 0.5) % 1;
+      const a = phase * Math.PI * 2 - Math.PI / 2;
       ctx.strokeStyle = '#3a3f63'; ctx.lineWidth = 6; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 30, y + Math.sin(a) * 30); ctx.stroke();
       ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = '#3a3f63'; ctx.fill();
@@ -339,7 +398,7 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
       ctx.shadowColor = 'transparent';
       fillR(ctx, left + 12, top + 12, k.w - 24, 26, 10, '#2c5f80');
       ctx.beginPath(); ctx.arc(x, y + 18, 14, 0, Math.PI * 2);
-      ctx.fillStyle = part.out ? '#57d163' : '#1f3f55'; ctx.fill();
+      ctx.fillStyle = part.out ? '#ffe066' : '#1f3f55'; ctx.fill();
       break;
     }
   }
@@ -374,48 +433,47 @@ export function drawArm(ctx, grabber, cx, cy, closed) {
   ctx.stroke();
 }
 
-// The goal card. For catching: all nine toys, the ones to catch bright
-// and ringed. For the lamp puzzles: a little picture of what should happen.
+// The goal card for the lamp puzzles: a little moving picture of what
+// should happen. Three stars under it fill in as it gets done.
 export function drawGoalCard(ctx, puzzle, progress, t) {
   const c = CARD;
   fillR(ctx, c.x, c.y, c.w, c.h, 18, '#ffffff');
   ctx.lineWidth = 4; ctx.strokeStyle = '#c9d3dc'; rrect(ctx, c.x, c.y, c.w, c.h, 18); ctx.stroke();
   const g = puzzle.goal;
-  if (typeof g === 'function') {
-    ALL_TOYS.forEach((toy, i) => {
-      const x = c.x + 52 + (i % 3) * 76, y = c.y + 34 + Math.floor(i / 3) * 56;
-      const want = g(toy);
-      if (want) {
-        ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2);
-        ctx.fillStyle = '#d8f5da'; ctx.fill();
-        ctx.lineWidth = 4; ctx.strokeStyle = '#57b65d'; ctx.stroke();
-      }
-      drawToy(ctx, toy, x, y, 15, want ? 1 : 0.18);
-    });
-  } else {
-    ctx.save();
-    rrect(ctx, c.x, c.y, c.w, c.h, 18);
-    ctx.clip();
-    ctx.translate(c.x + c.w / 2, c.y + c.h / 2);
-    ctx.scale(0.5, 0.5);
-    const lamp = { kind: 'lamp', x: 140, y: 10, out: true };
-    if (g === 'lamp') {
-      const sw = { kind: 'switch', x: -150, y: 10, pressed: true, out: true };
-      drawWire(ctx, outputPort(sw), inputPort(lamp, 0), true, t);
-      drawPart(ctx, sw, [], t);
-    } else if (g === 'blink') {
-      lamp.out = Math.floor(t * 1.5) % 2 === 0;
-      drawWire(ctx, { x: -200, y: 10 }, inputPort(lamp, 0), lamp.out, t);
-    } else {
-      // remember: a red toy goes by, and the lamp stays lit afterwards
-      drawToy(ctx, { color: 'red', shape: 'ball' }, -170, 10, 40, 0.5 + 0.5 * Math.abs(Math.sin(t)));
-      ctx.fillStyle = '#9aa3ad';
-      ctx.beginPath(); ctx.moveTo(-90, -10); ctx.lineTo(-40, 10); ctx.lineTo(-90, 30); ctx.closePath(); ctx.fill();
+  ctx.save();
+  rrect(ctx, c.x, c.y, c.w, c.h, 18);
+  ctx.clip();
+  ctx.translate(c.x + c.w / 2, c.y + c.h / 2);
+  ctx.scale(0.5, 0.5);
+  const lamp = { kind: 'lamp', x: 150, y: 0, out: true };
+  if (g === 'lamp') {
+    const sw = { kind: 'switch', x: -150, y: 0, pressed: true, out: true };
+    drawWire(ctx, outputPort(sw), inputPort(lamp, 0), true, t);
+    drawPart(ctx, sw, [], t);
+  } else if (g === 'blink') {
+    lamp.out = Math.floor(t * 1.5) % 2 === 0;
+    for (let i = 0; i < 3; i++) {
+      ctx.globalAlpha = 0.25 + 0.25 * i;
+      drawPart(ctx, { kind: 'lamp', x: -200 + i * 90, y: 0, out: i % 2 === 0 }, [], t);
     }
-    drawPart(ctx, lamp, [lamp.out], t);
-    ctx.restore();
+    ctx.globalAlpha = 1;
+  } else {
+    // remember: a red toy goes by under a red matcher, the lamp lights,
+    // and it stays lit after the toy has gone
+    const cyc = t % 6, bx = -300 + cyc * 160;
+    const sees = Math.abs(bx + 90) < 50;
+    lamp.out = bx > -90 && cyc < 5.6;
+    ctx.fillStyle = '#4a4f57'; ctx.fillRect(-260, 125, 520, 22);
+    drawPart(ctx, { kind: 'eye', x: -90, y: -40, see: { color: 'red' }, out: sees }, [], t, { toy: { color: 'red', shape: 'ball' } });
+    if (bx < 280) drawToy(ctx, { color: 'red', shape: 'ball' }, bx, 100, 26);
+    if (lamp.out) {
+      // a pin: it's held on
+      ctx.fillStyle = '#596273';
+      ctx.beginPath(); ctx.arc(150, -78, 9, 0, Math.PI * 2); ctx.fill();
+    }
   }
-  // how far along: 0..1 shown as three stars
+  drawPart(ctx, lamp, [lamp.out], t);
+  ctx.restore();
   for (let i = 0; i < 3; i++) {
     const x = c.x + c.w / 2 + (i - 1) * 34, y = c.y + c.h + 22;
     starPath(ctx, x, y, 14);
@@ -423,6 +481,71 @@ export function drawGoalCard(ctx, puzzle, progress, t) {
     ctx.fill();
     ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(120,90,40,0.5)'; ctx.stroke();
   }
+}
+
+// Darken everything except a few round holes, to show where to look.
+export function drawSpotlight(ctx, holes, alpha = 1) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-50, -50, W + 100, H + 100);
+  for (const h of holes) { ctx.moveTo(h.x + h.r, h.y); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2, true); }
+  ctx.fillStyle = `rgba(30,34,60,${0.42 * alpha})`;
+  ctx.fill('evenodd');
+  ctx.restore();
+}
+
+// A little show of what a new kind of part does, on a card in the middle:
+// switches (or toys) go in, a lamp shows what comes out, over and over.
+export const DEMO = { x: 230, y: 150, w: 600, h: 330 };
+export function drawDemo(ctx, kind, t) {
+  const d = DEMO;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10;
+  fillR(ctx, d.x, d.y, d.w, d.h, 28, '#ffffff');
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 6; ctx.strokeStyle = '#ffc93c'; rrect(ctx, d.x, d.y, d.w, d.h, 28); ctx.stroke();
+  ctx.translate(d.x + d.w / 2, d.y + d.h / 2);
+  const lamp = { kind: 'lamp', x: 200, y: 10 };
+  const step = Math.floor(t / 1.6);
+  let parts = [], wires = [];
+  if (kind === 'eye') {
+    const toys = [{ color: 'red', shape: 'ball' }, { color: 'blue', shape: 'star' }, { color: 'red', shape: 'block' }, { color: 'yellow', shape: 'ball' }];
+    const toy = toys[step % toys.length];
+    const eye = { kind: 'eye', x: -20, y: -30, see: { color: 'red' }, out: toy.color === 'red' };
+    ctx.fillStyle = '#4a4f57'; ctx.fillRect(-260, 110, 300, 26);
+    drawToy(ctx, toy, -170, 92, 26);
+    ctx.setLineDash([4, 12]); ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = eye.out ? 'rgba(255,190,40,0.9)' : 'rgba(90,100,120,0.3)';
+    ctx.beginPath(); ctx.moveTo(-20, -30); ctx.lineTo(-170, 80); ctx.stroke(); ctx.setLineDash([]);
+    parts = [eye]; wires = [[eye, lamp, 0]];
+    lamp.out = eye.out;
+    eye.toy = toy;
+  } else if (kind === 'clock') {
+    const clock = { kind: 'clock', x: -80, y: 10, phase: (t * 0.4) % 1 };
+    clock.out = clock.phase < 0.5;
+    parts = [clock]; wires = [[clock, lamp, 0]]; lamp.out = clock.out;
+  } else if (kind === 'flipflop') {
+    // nothing; push up; let go (stays on); push down; let go (stays off)
+    const seq = [[0, 0], [1, 0], [0, 0], [0, 1], [0, 0]][step % 5];
+    const mem = [false, true, true, false, false][step % 5];
+    const up = { kind: 'switch', x: -220, y: -60, pressed: !!seq[0], out: !!seq[0] };
+    const down = { kind: 'switch', x: -220, y: 80, pressed: !!seq[1], out: !!seq[1] };
+    const ff = { kind: 'flipflop', x: 10, y: 10, memory: mem, out: mem };
+    parts = [up, down, ff]; wires = [[up, ff, 0], [down, ff, 1], [ff, lamp, 0]];
+    ff.ins = seq.map(Boolean); lamp.out = mem;
+  } else {
+    const combos = kind === 'not' ? [[0], [1]] : [[0, 0], [1, 0], [0, 1], [1, 1]];
+    const ins = combos[step % combos.length].map(Boolean);
+    const fn = { and: (a, b) => a && b, or: (a, b) => a || b, xor: (a, b) => a !== b, not: (a) => !a }[kind];
+    const gate = { kind, x: 10, y: 10, out: fn(...ins) };
+    const sws = ins.map((v, i) => ({ kind: 'switch', x: -210, y: ins.length === 1 ? 10 : (i ? 80 : -60), pressed: v, out: v }));
+    parts = [...sws, gate]; wires = [...sws.map((sw, i) => [sw, gate, i]), [gate, lamp, 0]];
+    gate.ins = ins; lamp.out = gate.out;
+  }
+  for (const [a, b, slot] of wires) drawWire(ctx, outputPort(a), inputPort(b, slot), a.out, t);
+  for (const p of parts) drawPart(ctx, p, p.ins || [], t, { toy: p.toy });
+  drawPart(ctx, lamp, [lamp.out], t);
+  ctx.restore();
 }
 
 // Buttons along the top: the puzzles, then puzzles made in the maker,

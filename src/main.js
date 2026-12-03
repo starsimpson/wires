@@ -4,9 +4,11 @@ import { PUZZLES, GRABBER, ALL_PARTS, MAKER_SHELF, EYE_CYCLE, sameItem, shelfSlo
 import {
   W, H, BELT_Y, SPOT_X, BASKET, SHELF, drawWorkshop, drawBasket, drawWire, wirePoints, bezier, drawPart,
   drawSight, drawArm, drawGoalCard, drawTop, topButtons, drawToy, starPath, drawShelf, shelfCells, drawHand,
-  MAKER, makerCells, drawMaker,
+  MAKER, makerCells, drawMaker, drawSpotlight, drawDemo, DEMO,
 } from './draw.js';
 import * as sound from './sound.js';
+import { makeBuddy, updateBuddy, drawBuddy, hop, cheer } from './buddy.js';
+import { makeParty, stepParty, drawParty, KINDS as PARTIES } from './party.js';
 
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
@@ -33,9 +35,10 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full */ } },
 };
-const done = store.get('wires-done', []);
+// (keys start "wires2-": what the first version saved is left behind)
+const done = store.get('wires2-done', []);
 while (done.length < PUZZLES.length) done.push(false);
-let custom = store.get('wires-custom', []); // puzzles made in the maker: lists of toy numbers
+let custom = store.get('wires2-custom', []); // puzzles made in the maker: lists of toy numbers
 const MAX_CUSTOM = 4;
 
 // ---- what's on screen ------------------------------------------------------
@@ -51,6 +54,14 @@ let makerChosen = [];
 let time = 0, beltShift = 0, spawnIn = 0, bellIn = 0, celebrate = 0, idle = 0;
 let nextId = 1;
 const sparks = [];
+const taught = store.get('wires2-taught', []);  // puzzles whose guide has been done
+const shown = store.get('wires2-shown', []);    // kinds of part whose show has been seen
+let guiding = false;   // this puzzle's guide is running
+let demo = null;       // { kind, age }: the little show of a new part
+let party = null;      // the celebration on screen
+let partyCount = store.get('wires2-party', 0);
+let topPress = null;   // while guiding, top buttons need a long press
+const buddy = makeBuddy();
 
 const isBench = () => mode === 'bench';
 const isMaker = () => mode === 'maker';
@@ -71,10 +82,11 @@ function load(key) {
   toys = []; basket = []; arm = null; sparks.length = 0;
   progress = 0; finished = false; caught = 0; lampRun = 0; blinks = 0; lampWas = false;
   spawnIn = 0.3; celebrate = 0; idle = 0; makerChosen = [];
+  party = null; demo = null; guiding = false;
   if (isMaker()) { puzzle = null; machine = makeMachine([]); shelf = []; return; }
   if (isBench()) {
     puzzle = null;
-    const saved = store.get('wires-bench', null);
+    const saved = store.get('wires2-bench', null);
     machine = makeMachine(saved ? saved.parts : [GRABBER], saved ? saved.wires : []);
     machine.parts.forEach((p) => { if (p.id === 'grab') Object.assign(p, GRABBER); });
     shelf = ALL_PARTS;
@@ -83,13 +95,15 @@ function load(key) {
     const b = builds.get(key);
     if (b) ({ machine, shelf } = b);
     else { machine = makeMachine(puzzle.grabber ? [GRABBER] : []); shelf = [...puzzle.shelf]; }
+    if (puzzle.teach && !shown.includes(puzzle.teach)) demo = { kind: puzzle.teach, age: 0 };
+    guiding = !!(puzzle.guide && typeof key === 'number' && !taught.includes(key) && !b);
   }
   nextId = 1 + Math.max(0, ...machine.parts.map((p) => +String(p.id).replace(/\D/g, '') || 0));
 }
 
 function saveBench() {
   if (!isBench()) return;
-  store.set('wires-bench', {
+  store.set('wires2-bench', {
     parts: machine.parts.map(({ id, kind, x, y, see, pressed, item }) => ({ id, kind, x, y, see, pressed, item })),
     wires: machine.wires,
   });
@@ -101,7 +115,9 @@ const toyAtSpot = () => toys.find((t) => t.state === 'look') || null;
 
 // ---- toys on the belt -----------------------------------------------------
 const SPEED = 170;
-const LOOK = 2.2; // seconds each toy waits in front of the matchers
+const LOOK = 1.6; // seconds each toy waits in front of the matchers
+// Toys stop in front of the matchers only when something could act on them.
+const worthStopping = () => machine.parts.some((p) => p.kind === 'eye') || machine.wires.some((w) => w.to === 'grab');
 function newToy() {
   let pool = ALL_TOYS;
   const g = puzzle && puzzle.goal;
@@ -129,7 +145,9 @@ function moveToys(dt) {
       if (t.wait <= 0 && !(arm && arm.toy === t)) { t.state = 'belt'; t.looked = true; }
     } else {
       let nx = Math.min(t.x + SPEED * dt, ahead - 80);
-      if (!t.looked && t.x <= SPOT_X && nx >= SPOT_X) { nx = SPOT_X; t.state = 'look'; t.wait = LOOK; }
+      if (!t.looked && t.x <= SPOT_X && nx >= SPOT_X) {
+        if (worthStopping()) { nx = SPOT_X; t.state = 'look'; t.wait = LOOK; } else t.looked = true;
+      }
       t.x = Math.max(t.x, nx);
     }
     ahead = t.x;
@@ -157,7 +175,7 @@ function moveArm(dt) {
   if (!g) return;
   const spot = toyAtSpot();
   // give the matchers and gates a moment to see the toy before the claw moves
-  const looked = spot && spot.wait < LOOK - 0.5;
+  const looked = spot && spot.wait < LOOK - 0.4;
   if (!arm && g.out && looked) arm = { phase: 'down', p: 0, toy: spot };
   if (!arm) return;
   arm.p += dt / { down: 0.25, carry: 0.55, back: 0.35 }[arm.phase];
@@ -186,6 +204,7 @@ function drop(toy) {
   }
   basket.push(toy);
   sound.ding();
+  hop(buddy);
   burst(BASKET.x, BASKET.y - 40, 12, ['#ffc93c', '#ffffff']);
   if (puzzle && !finished) { caught++; progress = caught / 3; if (caught >= 3) win(); }
 }
@@ -194,9 +213,12 @@ function win() {
   finished = true;
   progress = 1;
   celebrate = 0;
-  if (typeof mode === 'number') { done[mode] = true; store.set('wires-done', done); }
+  if (guiding) { guiding = false; taught.push(mode); store.set('wires2-taught', taught); }
+  party = makeParty(PARTIES[partyCount % PARTIES.length], W, H);
+  partyCount++; store.set('wires2-party', partyCount);
+  cheer(buddy, 3);
+  if (typeof mode === 'number') { done[mode] = true; store.set('wires2-done', done); }
   sound.yay();
-  burst(W / 2, H / 2 - 60, 80, ['#ffc93c', '#e63946', '#3a86ff', '#57b65d', '#ffffff']);
 }
 
 function burst(x, y, n, colors) {
@@ -215,6 +237,11 @@ function update(dt) {
   if (hasBelt()) moveToys(dt);
   if (hasGrabber()) moveArm(dt);
   checkLampGoals(dt);
+  if (demo) demo.age += dt;
+  if (party) stepParty(party, dt);
+  if (topPress && time - topPress.at > 0.8) { const k = topPress.key; topPress = null; load(k); sound.click(); }
+  updateGuide();
+  moveBuddy(dt);
   const ringing = machine.parts.some((p) => p.kind === 'bell' && p.out);
   bellIn -= dt;
   if (ringing && bellIn <= 0) { sound.bell(); bellIn = 0.45; }
@@ -240,8 +267,83 @@ function checkLampGoals(dt) {
   lampWas = on;
 }
 
+// ---- the guide: the first time through the first puzzles -------------------
+// The current step is the first one not yet done, so undoing something just
+// brings its step back.
+const kindOnBoard = (kind) => machine.parts.find((p) => p.kind === kind && !(drag && drag.part === p));
+function stepDone(st) {
+  if (st.do === 'take') return !!kindOnBoard(st.kind);
+  if (st.do === 'wire') {
+    return machine.wires.some((w) => partById(w.from)?.kind === st.from && partById(w.to)?.kind === st.to);
+  }
+  if (st.do === 'tap') return !!machine.parts.find((p) => p.kind === 'switch' && p.pressed);
+  return true;
+}
+let guideAt = -1;
+function currentStep() {
+  if (!guiding || demo || finished) return null;
+  return puzzle.guide.find((st) => !stepDone(st)) || null;
+}
+function updateGuide() {
+  const st = currentStep();
+  const at = st ? puzzle.guide.indexOf(st) : -1;
+  if (at !== guideAt) {
+    if (at > guideAt && guideAt >= 0) { hop(buddy, true); sound.ding(); idle = 0; }
+    guideAt = at;
+    if (at >= 0) idle = 0;
+  }
+}
+// Where the showing finger goes for a step: from a to b.
+function stepPoints(st) {
+  if (st.do === 'take') {
+    const c = shelfCells(shelfSlots(shelf)).find((c) => c.item.kind === st.kind && c.count);
+    return c ? { a: c, b: st.to } : null;
+  }
+  if (st.do === 'wire') {
+    const a = kindOnBoard(st.from), b = kindOnBoard(st.to);
+    return a && b ? { a: outputPort(a), b: inputPort(b, 0) } : null;
+  }
+  const sw = kindOnBoard('switch');
+  return sw ? { a: sw, b: sw } : null;
+}
+// Is this touch allowed while a step is showing?
+function stepAllows(st, p) {
+  const pts = stepPoints(st);
+  if (!pts) return true;
+  return dist(p, pts.a) < (st.do === 'take' ? 70 : 60);
+}
+
+// ---- the buddy ----------------------------------------------------------------
+function moveBuddy(dt) {
+  const spot = toyAtSpot();
+  let follow = !!drag;
+  if (drag && drag.type === 'part') {
+    buddy.target = { x: drag.part.x, y: drag.part.y - KINDS[drag.part.kind].h / 2 - 30 };
+    buddy.carry = true;
+  } else if (drag && drag.type === 'wire') {
+    buddy.target = { x: drag.at.x, y: drag.at.y - 46 };
+    buddy.carry = true;
+  } else {
+    buddy.carry = false;
+    const st = currentStep(), pts = st && stepPoints(st);
+    if (pts && idle > 0.6) {
+      // showing how: ride along with the pointing finger
+      const h = handAt(pts.a, pts.b, idle);
+      buddy.target = { x: h.x, y: h.y - (st.do === 'take' ? 95 : 50) };
+      buddy.away = 0; follow = true;
+    }
+  }
+  buddy.look = spot || (drag && (drag.at || drag.part)) || null;
+  updateBuddy(buddy, dt, follow);
+}
+function handAt(a, b, t) {
+  const p = Math.min(1, (t % 2.4) / 1.6), e = p * p * (3 - 2 * p);
+  return { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e };
+}
+
 // ---- the show-me hand, for the first puzzles --------------------------------
 function hint() {
+  if (guiding || demo) return null;
   if (typeof mode !== 'number' || mode > 2 || finished || idle < 4) return null;
   const cells = shelfCells(shelfSlots(shelf)).filter((c) => c.count);
   if (cells.length) return { a: cells[0], b: { x: 380, y: 360 } };
@@ -301,8 +403,9 @@ function hitWire(p) {
 }
 
 function nextKey() {
-  if (typeof mode === 'number') return mode + 1 < PUZZLES.length ? mode + 1 : 'bench';
-  return 'bench';
+  // after the last puzzle: make one of your own
+  if (typeof mode === 'number') return mode + 1 < PUZZLES.length ? mode + 1 : 'maker';
+  return 'maker';
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -313,18 +416,35 @@ canvas.addEventListener('pointerdown', (e) => {
   // lost to a system gesture) is dropped here so the board never gets stuck.
   if (drag) { drag = null; saveBench(); }
   const p = toBoard(e);
+  buddy.target = { x: p.x, y: p.y - 60 }; buddy.away = 0;
 
   for (const b of topButtons(PUZZLES.length, custom.length)) {
-    if (dist(p, b) < b.r + 8) { if (b.key !== mode) { load(b.key); sound.click(); } return; }
+    if (dist(p, b) < b.r + 8) {
+      if (b.key === mode) return;
+      if (guiding) topPress = { key: b.key, at: time }; // a long press, so the lesson isn't lost by accident
+      else { load(b.key); sound.click(); }
+      return;
+    }
+  }
+  if (demo) {
+    // any tap closes the show
+    if (demo.age > 0.8) { shown.push(demo.kind); store.set('wires2-shown', shown); demo = null; hop(buddy); sound.click(); }
+    return;
   }
   if (isMaker()) { makerTap(p); return; }
-  if (finished && dist(p, NEXT) < NEXT.r + 10) { load(nextKey()); sound.click(); return; }
+  if (finished && party && party.age > 1 && dist(p, NEXT) < NEXT.r + 10) { load(nextKey()); sound.click(); return; }
+  if (finished && party && party.age < 1) return;
+  // tap the buddy to see the show of this puzzle's new part again
+  if (!drag && dist(p, buddy) < 36 && puzzle && puzzle.teach) { demo = { kind: puzzle.teach, age: 0 }; return; }
+  const st = currentStep();
+  if (st && !stepAllows(st, p)) { hop(buddy); return; }
 
   if (p.x < shelfRight() && p.y > SHELF.y && p.y < SHELF.y + SHELF.h) {
     const cells = shelfCells(shelfSlots(shelf));
     const c = cells.reduce((m, x) => (!m || dist(x, p) < dist(m, p) ? x : m), null);
     if (c && dist(c, p) < 80 && c.count) {
       const item = c.item;
+      if (st && st.do === 'take' && item.kind !== st.kind) return;
       if (!isBench()) shelf.splice(shelf.findIndex((x) => sameItem(x, item)), 1);
       const part = { id: `b${nextId++}`, kind: item.kind, x: p.x, y: p.y, out: false, pressed: false, see: item.see && { ...item.see }, item };
       machine.parts.push(part);
@@ -365,7 +485,7 @@ function makerTap(p) {
   }
   if (makerChosen.length && dist(p, MAKER.done) < MAKER.done.r + 10) {
     custom = [...custom, makerChosen].slice(-MAX_CUSTOM);
-    store.set('wires-custom', custom);
+    store.set('wires2-custom', custom);
     for (const k of [...builds.keys()]) if (typeof k === 'string') builds.delete(k);
     sound.yay();
     load(`c${custom.length - 1}`);
@@ -385,6 +505,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 function endDrag(e) {
+  topPress = null;
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag;
   drag = null;
@@ -393,9 +514,14 @@ function endDrag(e) {
     let ok = false;
     if (d.from) { const t = nearestPort(p, 'in', 60); if (t) ok = connect(machine, d.from, t.part.id, t.slot); }
     else { const t = nearestPort(p, 'out', 60); if (t) ok = connect(machine, t.part.id, d.to, d.slot); }
+    const st = currentStep();
+    if (ok && st && st.do === 'wire') {
+      const w = machine.wires[machine.wires.length - 1];
+      if (!stepDone(st)) { machine.wires = machine.wires.filter((x) => x !== w); ok = false; }
+    }
     if (ok) sound.snap();
   } else if (!d.moved) {
-    if (d.part.kind === 'switch') { d.part.pressed = !d.part.pressed; sound.click(); }
+    if (d.part.kind === 'switch') { d.part.pressed = !d.part.pressed; sound.click(); hop(buddy); }
     else if (d.part.kind === 'eye' && d.part.item && d.part.item.tunable) {
       const i = EYE_CYCLE.findIndex((s) => JSON.stringify(s) === JSON.stringify(d.part.see || {}));
       d.part.see = { ...EYE_CYCLE[(i + 1) % EYE_CYCLE.length] };
@@ -429,12 +555,13 @@ function draw() {
   ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
 
   drawWorkshop(ctx, beltShift, hasBelt());
-  if (hasGrabber()) drawBasket(ctx, basket);
+  const catching = puzzle && typeof puzzle.goal === 'function';
+  if (hasGrabber()) drawBasket(ctx, basket, catching ? puzzle.goal : null, catching ? basket.slice(0, 3) : []);
   if (isMaker()) {
     drawMaker(ctx, makerChosen, time);
   } else {
     drawShelf(ctx, shelfSlots(shelf), time, isBench());
-    if (puzzle) drawGoalCard(ctx, puzzle, progress, time);
+    if (puzzle && !catching) drawGoalCard(ctx, puzzle, progress, time);
   }
 
   const spotToy = toyAtSpot();
@@ -459,8 +586,32 @@ function draw() {
   }
 
   drawTop(ctx, mode, done, custom.length);
+  const st = currentStep(), pts = st && stepPoints(st);
+  if (pts && !drag) {
+    drawSpotlight(ctx, [{ ...pts.a, r: st.do === 'take' ? 70 : 64 }, { ...pts.b, r: st.do === 'take' ? 110 : 64 }], Math.min(1, idle * 2));
+    if (idle > 0.6) {
+      const h = handAt(pts.a, pts.b, idle);
+      if (st.do === 'take') {
+        // a see-through copy of the part, carried by the buddy
+        ctx.save(); ctx.globalAlpha = 0.5;
+        const c = pts.a;
+        drawPart(ctx, { ...c.item, x: h.x, y: h.y, out: false }, [false, false], time);
+        ctx.restore();
+      } else if (st.do === 'wire') {
+        ctx.save(); ctx.globalAlpha = 0.6; drawWire(ctx, pts.a, h, false, time); ctx.restore();
+      }
+      drawHand(ctx, pts.a, pts.b, idle - 0.6);
+    }
+  }
   const h = hint();
   if (h && !drag) drawHand(ctx, h.a, h.b, idle);
+  if (demo) {
+    drawSpotlight(ctx, [], Math.min(1, demo.age * 3));
+    ctx.save(); ctx.globalAlpha = Math.min(1, demo.age * 3);
+    drawDemo(ctx, demo.kind, demo.age);
+    ctx.restore();
+  }
+  drawBuddy(ctx, buddy, time);
   if (finished) drawFinish();
   for (const s of sparks) {
     ctx.save();
@@ -473,14 +624,10 @@ function draw() {
 }
 
 function drawFinish() {
+  if (party) drawParty(ctx, party, W, H);
+  if (!party || party.age < 1) return;
   ctx.save();
-  ctx.globalAlpha = Math.min(1, celebrate * 3);
-  ctx.font = '800 110px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.lineWidth = 16; ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#ffffff'; ctx.fillStyle = '#3a3f63';
-  ctx.strokeText('Yay!', W / 2, H / 2 - 90);
-  ctx.fillText('Yay!', W / 2, H / 2 - 90);
+  ctx.globalAlpha = Math.min(1, (party.age - 1) * 3);
   const s = 1 + Math.sin(time * 4) * 0.05;
   ctx.translate(NEXT.x, NEXT.y); ctx.scale(s, s);
   ctx.beginPath(); ctx.arc(0, 0, NEXT.r, 0, Math.PI * 2);
@@ -511,6 +658,7 @@ window.wires = {
   get progress() { return progress; }, load,
   // run the game forward by `secs` without waiting for the screen
   advance(secs) { for (let i = 0; i < secs * 60; i++) update(1 / 60); draw(); },
+  get guiding() { return guiding; }, get demo() { return demo; }, get step() { return currentStep(); }, buddy,
 };
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

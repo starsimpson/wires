@@ -8,6 +8,12 @@
 //   'blink':    make the lamp blink on and off by itself
 //   'remember': keep the lamp lit after a red toy has gone by
 // belt / grabber say whether the toy belt and the grabber are there.
+// teach: a kind of part that is new here; a little show of what it does
+//   comes up the first time the puzzle is opened.
+// guide: the steps the first time through, shown one at a time by the
+//   buddy and a pointing finger. While a step is showing, only that thing can
+//   be done. Steps: take a part off the shelf to a spot, wire one kind of
+//   part to another, or tap the switch.
 // `solution` is one machine that works; the tests check it, and that its
 // parts are all on the shelf. It is never shown.
 
@@ -21,16 +27,32 @@ export const PUZZLES = [
   {
     goal: 'lamp',
     shelf: [{ kind: 'switch' }, { kind: 'lamp' }],
+    guide: [
+      { do: 'take', kind: 'switch', to: { x: 430, y: 330 } },
+      { do: 'take', kind: 'lamp', to: { x: 720, y: 330 } },
+      { do: 'wire', from: 'switch', to: 'lamp' },
+      { do: 'tap', kind: 'switch' },
+    ],
     solution: { parts: [{ id: 's', kind: 'switch', pressed: true }, { id: 'l', kind: 'lamp' }], wires: [{ from: 's', to: 'l' }] },
   },
   {
     goal: () => true, belt: true, grabber: true,
     shelf: [{ kind: 'switch' }],
+    guide: [
+      { do: 'take', kind: 'switch', to: { x: 400, y: 440 } },
+      { do: 'wire', from: 'switch', to: 'grabber' },
+      { do: 'tap', kind: 'switch' },
+    ],
     solution: { parts: [{ id: 's', kind: 'switch', pressed: true }], wires: [{ from: 's', to: 'grab' }] },
   },
   {
     goal: (t) => t.color === 'red', belt: true, grabber: true,
     shelf: [eye(red)],
+    teach: 'eye',
+    guide: [
+      { do: 'take', kind: 'eye', to: { x: 400, y: 330 } },
+      { do: 'wire', from: 'eye', to: 'grabber' },
+    ],
     solution: { parts: [{ id: 'e', ...eye(red) }], wires: [{ from: 'e', to: 'grab' }] },
   },
   {
@@ -40,12 +62,12 @@ export const PUZZLES = [
   },
   {
     goal: (t) => t.color !== 'blue', belt: true, grabber: true,
-    shelf: [eye(blue), { kind: 'not' }],
+    shelf: [eye(blue), { kind: 'not' }], teach: 'not',
     solution: { parts: [{ id: 'e', ...eye(blue) }, { id: 'n', kind: 'not' }], wires: [{ from: 'e', to: 'n' }, { from: 'n', to: 'grab' }] },
   },
   {
     goal: (t) => t.color === 'red' && t.shape === 'ball', belt: true, grabber: true,
-    shelf: [eye(red), eye(ball), { kind: 'and' }, { kind: 'or' }],
+    shelf: [eye(red), eye(ball), { kind: 'and' }, { kind: 'or' }], teach: 'and',
     solution: {
       parts: [{ id: 'r', ...eye(red) }, { id: 'b', ...eye(ball) }, { id: 'a', kind: 'and' }],
       wires: [{ from: 'r', to: 'a', slot: 0 }, { from: 'b', to: 'a', slot: 1 }, { from: 'a', to: 'grab' }],
@@ -53,7 +75,7 @@ export const PUZZLES = [
   },
   {
     goal: (t) => t.color === 'yellow' || t.shape === 'star', belt: true, grabber: true,
-    shelf: [eye(yellow), eye(star), { kind: 'and' }, { kind: 'or' }],
+    shelf: [eye(yellow), eye(star), { kind: 'and' }, { kind: 'or' }], teach: 'or',
     solution: {
       parts: [{ id: 'y', ...eye(yellow) }, { id: 's', ...eye(star) }, { id: 'o', kind: 'or' }],
       wires: [{ from: 'y', to: 'o', slot: 0 }, { from: 's', to: 'o', slot: 1 }, { from: 'o', to: 'grab' }],
@@ -69,12 +91,12 @@ export const PUZZLES = [
   },
   {
     goal: 'blink',
-    shelf: [{ kind: 'clock' }, { kind: 'lamp' }],
+    shelf: [{ kind: 'clock' }, { kind: 'lamp' }], teach: 'clock',
     solution: { parts: [{ id: 'c', kind: 'clock' }, { id: 'l', kind: 'lamp' }], wires: [{ from: 'c', to: 'l' }] },
   },
   {
     goal: 'remember', belt: true,
-    shelf: [eye(red), { kind: 'flipflop' }, { kind: 'lamp' }],
+    shelf: [eye(red), { kind: 'flipflop' }, { kind: 'lamp' }], teach: 'flipflop',
     solution: {
       parts: [{ id: 'e', ...eye(red) }, { id: 'f', kind: 'flipflop' }, { id: 'l', kind: 'lamp' }],
       wires: [{ from: 'e', to: 'f', slot: 0 }, { from: 'f', to: 'l' }],
