@@ -44,14 +44,25 @@ export function shapePath(ctx, shape, x, y, r) {
   else starPath(ctx, x, y, r * 1.15);
 }
 
-// A drop of paint, pointed at the top.
-export function dropPath(ctx, x, y, r) {
-  const cy = y + r * 0.35, ty = y - r * 1.4;
-  const d = cy - ty, off = Math.acos(r / d);
+// A paintbrush loaded with paint, and the stroke it just made.
+export function drawBrush(ctx, x, y, color) {
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = color; ctx.lineWidth = 13;
+  ctx.beginPath(); ctx.moveTo(x - 20, y + 22);
+  ctx.bezierCurveTo(x - 4, y + 12, x + 10, y + 30, x + 28, y + 20); ctx.stroke();
+  // handle, metal band, bristles
+  ctx.strokeStyle = '#c98f45'; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(x + 30, y - 30); ctx.lineTo(x + 2, y - 2); ctx.stroke();
+  ctx.strokeStyle = '#aab3bf'; ctx.lineWidth = 11; ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.moveTo(x + 3, y - 3); ctx.lineTo(x - 5, y + 5); ctx.stroke();
+  ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.moveTo(x, ty);
-  ctx.arc(x, cy, r, -Math.PI / 2 + off, -Math.PI / 2 - off + Math.PI * 2);
-  ctx.closePath();
+  ctx.moveTo(x - 10, y); ctx.lineTo(x, y + 10);
+  ctx.quadraticCurveTo(x - 8, y + 18, x - 21, y + 21);
+  ctx.quadraticCurveTo(x - 18, y + 8, x - 10, y);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
 }
 
 export function drawToy(ctx, toy, x, y, r = 28, alpha = 1) {
@@ -104,10 +115,16 @@ export function drawWorkshop(ctx, beltShift, withBelt) {
 // The sign on a post over the basket: which toys it wants.
 export const SIGN = { x: 770, y: 286, w: 220, h: 168 };
 
+export function signCell(i) {
+  return { x: SIGN.x + 44 + (i % 3) * 66, y: SIGN.y + 32 + Math.floor(i / 3) * 52 };
+}
+
 // The basket. With a goal (a catching puzzle), a sign on a post shows which
-// toys it wants, and three round slots on the front fill with the ones
-// caught, so it's plain how many more to go.
-export function drawBasket(ctx, toys, goal, caught = []) {
+// toys it wants, ringed in green. Each toy gets a tick once the machine has
+// done the right thing with it (caught it, or let it go by), and the toy in
+// front of the matchers now is outlined, so it's plain which one is being
+// tried.
+export function drawBasket(ctx, toys, goal, proof = [], current = null, t = 0) {
   const { x, y } = BASKET;
   if (goal) {
     const c = SIGN;
@@ -115,18 +132,31 @@ export function drawBasket(ctx, toys, goal, caught = []) {
     fillR(ctx, c.x, c.y, c.w, c.h, 18, '#ffffff');
     ctx.lineWidth = 6; ctx.strokeStyle = '#b07a38'; rrect(ctx, c.x, c.y, c.w, c.h, 18); ctx.stroke();
     ALL_TOYS.forEach((toy, i) => {
-      const tx = c.x + 44 + (i % 3) * 66, ty = c.y + 32 + Math.floor(i / 3) * 52;
+      const { x: tx, y: ty } = signCell(i);
       const want = goal(toy);
+      if (current === i) {
+        ctx.lineWidth = 4; ctx.strokeStyle = `rgba(255,170,30,${0.6 + 0.4 * Math.sin(t * 8)})`;
+        rrect(ctx, tx - 30, ty - 25, 60, 50, 12); ctx.stroke();
+      }
       if (want) {
-        ctx.beginPath(); ctx.arc(tx, ty, 23, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(tx, ty, 21, 0, Math.PI * 2);
         ctx.fillStyle = '#d8f5da'; ctx.fill();
         ctx.lineWidth = 4; ctx.strokeStyle = '#57b65d'; ctx.stroke();
       }
-      drawToy(ctx, toy, tx, ty, 15, want ? 1 : 0.16);
+      drawToy(ctx, toy, tx, ty, 14, want ? 1 : 0.2);
+      if (proof[i]) {
+        ctx.beginPath(); ctx.arc(tx + 19, ty + 14, 10, 0, Math.PI * 2);
+        ctx.fillStyle = '#57b65d'; ctx.fill();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(tx + 14, ty + 14); ctx.lineTo(tx + 18, ty + 18); ctx.lineTo(tx + 24, ty + 10); ctx.stroke();
+      }
     });
   }
-  const pile = goal ? [] : toys.slice(-7);
-  pile.forEach((t, i) => drawToy(ctx, t, x - 50 + (i % 4) * 32, y - 18 - Math.floor(i / 4) * 26, 18));
+  toys.slice(-7).forEach((t, i) => drawToy(ctx, t, x - 50 + (i % 4) * 32, y - 18 - Math.floor(i / 4) * 26, 18));
+  basketShape(ctx, x, y);
+}
+
+function basketShape(ctx, x, y) {
   ctx.fillStyle = '#c98f45';
   ctx.beginPath();
   ctx.moveTo(x - 80, y - 20); ctx.lineTo(x + 80, y - 20); ctx.lineTo(x + 62, y + 70); ctx.lineTo(x - 62, y + 70);
@@ -136,15 +166,6 @@ export function drawBasket(ctx, toys, goal, caught = []) {
   ctx.lineWidth = 4;
   for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x - 76 + i * 3, y + i * 22); ctx.lineTo(x + 76 - i * 3, y + i * 22); ctx.stroke(); }
   fillR(ctx, x - 86, y - 28, 172, 14, 7, '#b07a38');
-  if (goal) {
-    for (let i = 0; i < 3; i++) {
-      const sx = x - 46 + i * 46, sy = y + 22;
-      ctx.beginPath(); ctx.arc(sx, sy, 20, 0, Math.PI * 2);
-      ctx.fillStyle = '#fff6e6'; ctx.fill();
-      ctx.lineWidth = 3; ctx.strokeStyle = '#8a5a22'; ctx.setLineDash(caught[i] ? [] : [5, 5]); ctx.stroke(); ctx.setLineDash([]);
-      if (caught[i]) drawToy(ctx, caught[i], sx, sy, 14);
-    }
-  }
 }
 
 // A wire from an output port to an input port. Powered wires glow and
@@ -224,7 +245,7 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
     }
     case 'eye': {
       // A matcher: its window shows the one thing it matches. A colour is a
-      // drop of paint; a shape is a hole cut in a board, like a shape
+      // paintbrush and a stroke of that paint; a shape is a hole cut in a board, like a shape
       // sorter. When the toy in front fits, the toy shows in the window.
       const see = part.see || {};
       if (part.out) { ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 0; }
@@ -240,22 +261,29 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
       } else {
         fillR(ctx, wx, wy, ww, ww, 12, '#ffffff');
         if (see.color) {
-          dropPath(ctx, x, y, 22);
-          ctx.fillStyle = TOY_COLORS[see.color]; ctx.fill();
-          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.stroke();
-          ctx.fillStyle = 'rgba(255,255,255,0.5)';
-          ctx.beginPath(); ctx.ellipse(x - 8, y + 4, 4, 7, 0.3, 0, Math.PI * 2); ctx.fill();
+          drawBrush(ctx, x, y, TOY_COLORS[see.color]);
         } else {
           ctx.setLineDash([6, 6]); ctx.lineWidth = 4; ctx.strokeStyle = '#9aa3ad';
           ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         }
       }
       if (part.out && opts.toy) drawToy(ctx, opts.toy, x, y, 24);
+      if (part.tunable || (part.item && part.item.tunable)) {
+        // a round-arrow badge: tap me to change what I look for
+        const bx = left + k.w - 4, by = top + k.h - 4;
+        ctx.beginPath(); ctx.arc(bx, by, 15, 0, Math.PI * 2);
+        ctx.fillStyle = '#8e5cc4'; ctx.fill();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(bx, by, 8, -Math.PI * 0.9, Math.PI * 0.55); ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.moveTo(bx - 12, by - 4); ctx.lineTo(bx - 4, by - 4); ctx.lineTo(bx - 8, by + 3); ctx.closePath(); ctx.fill();
+      }
       break;
     }
     case 'and':
     case 'or':
     case 'xor':
+    case 'yes':
     case 'not': {
       // the usual logic symbols, drawn on short leads
       const fill = part.out ? '#ffb347' : '#a9b6c8';
@@ -274,8 +302,10 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
       if (part.kind === 'and') {
         const r = (b0 - t0) / 2, xm = xR - r;
         ctx.moveTo(xL, t0); ctx.lineTo(xm, t0); ctx.arc(xm, y, r, -Math.PI / 2, Math.PI / 2); ctx.lineTo(xL, b0); ctx.closePath();
-      } else if (part.kind === 'not') {
-        ctx.moveTo(xL, t0); ctx.lineTo(xR - 18, y); ctx.lineTo(xL, b0); ctx.closePath();
+      } else if (part.kind === 'not' || part.kind === 'yes') {
+        // YES is the same triangle without the little ring
+        const tip = part.kind === 'not' ? xR - 18 : xR;
+        ctx.moveTo(xL, t0); ctx.lineTo(tip, y); ctx.lineTo(xL, b0); ctx.closePath();
       } else {
         const xs = part.kind === 'xor' ? xL + 12 : xL;
         ctx.moveTo(xs, t0);
@@ -494,10 +524,50 @@ export function drawSpotlight(ctx, holes, alpha = 1) {
   ctx.restore();
 }
 
-// A little show of what a new kind of part does, on a card in the middle:
-// switches (or toys) go in, a lamp shows what comes out, over and over.
-export const DEMO = { x: 230, y: 150, w: 600, h: 330 };
-export function drawDemo(ctx, kind, t) {
+// A little try-it card for a new kind of part, in the middle of the board.
+// Switches feed the part and a lamp shows what comes out; the child taps
+// the switches (they stay on or off) to find out what it does. For a
+// matcher, tapping the toy brings the next toy. Positions are from the
+// card's middle.
+export const DEMO = { x: 200, y: 140, w: 600, h: 360 };
+export const DEMO_DONE = { x: 250, y: 130, r: 38 };
+const DEMO_TOYS = [{ color: 'red', shape: 'ball' }, { color: 'blue', shape: 'star' }, { color: 'red', shape: 'block' }, { color: 'yellow', shape: 'ball' }];
+
+export function demoLayout(kind, st, t) {
+  const sw = (i, x, y) => ({ kind: 'switch', x, y, pressed: !!st.sw[i], out: !!st.sw[i], tap: i });
+  const lamp = (x, y, on) => ({ kind: 'lamp', x, y, out: on });
+  if (kind === 'eye') {
+    const toy = DEMO_TOYS[st.toy % DEMO_TOYS.length];
+    const eye = { kind: 'eye', x: -30, y: -50, see: { color: 'red' }, out: toy.color === 'red', toy };
+    return { parts: [eye, lamp(170, -50, eye.out)], wires: [[0, 1, 0]], toy, toyAt: { x: -170, y: 90 }, sight: eye };
+  }
+  if (kind === 'clock') {
+    const clock = { kind: 'clock', x: -90, y: 0, phase: (t * 0.4) % 1 };
+    clock.out = clock.phase < 0.5;
+    return { parts: [clock, lamp(150, 0, clock.out)], wires: [[0, 1, 0]] };
+  }
+  if (kind === 'flipflop') {
+    if (st.sw[1]) st.mem = false; else if (st.sw[0]) st.mem = true;
+    const ff = { kind: 'flipflop', x: 0, y: 0, memory: !!st.mem, out: !!st.mem, ins: [!!st.sw[0], !!st.sw[1]] };
+    return { parts: [sw(0, -200, -80), sw(1, -200, 80), ff, lamp(170, -20, ff.out)], wires: [[0, 2, 0], [1, 2, 1], [2, 3, 0]] };
+  }
+  if (kind === 'yesnot') {
+    const v = !!st.sw[0];
+    const yes = { kind: 'yes', x: -10, y: -80, out: v, ins: [v] }, not = { kind: 'not', x: -10, y: 80, out: !v, ins: [v] };
+    return { parts: [sw(0, -210, 0), yes, not, lamp(150, -95, v), lamp(150, 65, !v)], wires: [[0, 1, 0], [0, 2, 0], [1, 3, 0], [2, 4, 0]] };
+  }
+  const two = kind !== 'not';
+  const ins = two ? [!!st.sw[0], !!st.sw[1]] : [!!st.sw[0]];
+  const fn = { and: (a, b) => a && b, or: (a, b) => a || b, xor: (a, b) => a !== b, not: (a) => !a }[kind];
+  const gate = { kind, x: 0, y: 0, out: fn(...ins), ins };
+  const sws = two ? [sw(0, -200, -80), sw(1, -200, 80)] : [sw(0, -200, 0)];
+  return {
+    parts: [...sws, gate, lamp(170, -20, gate.out)],
+    wires: [...sws.map((s, i) => [i, sws.length, i]), [sws.length, sws.length + 1, 0]],
+  };
+}
+
+export function drawDemo(ctx, demo, t) {
   const d = DEMO;
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10;
@@ -505,46 +575,28 @@ export function drawDemo(ctx, kind, t) {
   ctx.shadowColor = 'transparent';
   ctx.lineWidth = 6; ctx.strokeStyle = '#ffc93c'; rrect(ctx, d.x, d.y, d.w, d.h, 28); ctx.stroke();
   ctx.translate(d.x + d.w / 2, d.y + d.h / 2);
-  const lamp = { kind: 'lamp', x: 200, y: 10 };
-  const step = Math.floor(t / 1.6);
-  let parts = [], wires = [];
-  if (kind === 'eye') {
-    const toys = [{ color: 'red', shape: 'ball' }, { color: 'blue', shape: 'star' }, { color: 'red', shape: 'block' }, { color: 'yellow', shape: 'ball' }];
-    const toy = toys[step % toys.length];
-    const eye = { kind: 'eye', x: -20, y: -30, see: { color: 'red' }, out: toy.color === 'red' };
-    ctx.fillStyle = '#4a4f57'; ctx.fillRect(-260, 110, 300, 26);
-    drawToy(ctx, toy, -170, 92, 26);
+  const L = demoLayout(demo.kind, demo, t);
+  if (L.toy) {
+    ctx.fillStyle = '#4a4f57'; ctx.fillRect(-270, L.toyAt.y + 22, 260, 24);
     ctx.setLineDash([4, 12]); ctx.lineWidth = 4; ctx.lineCap = 'round';
-    ctx.strokeStyle = eye.out ? 'rgba(255,190,40,0.9)' : 'rgba(90,100,120,0.3)';
-    ctx.beginPath(); ctx.moveTo(-20, -30); ctx.lineTo(-170, 80); ctx.stroke(); ctx.setLineDash([]);
-    parts = [eye]; wires = [[eye, lamp, 0]];
-    lamp.out = eye.out;
-    eye.toy = toy;
-  } else if (kind === 'clock') {
-    const clock = { kind: 'clock', x: -80, y: 10, phase: (t * 0.4) % 1 };
-    clock.out = clock.phase < 0.5;
-    parts = [clock]; wires = [[clock, lamp, 0]]; lamp.out = clock.out;
-  } else if (kind === 'flipflop') {
-    // nothing; push up; let go (stays on); push down; let go (stays off)
-    const seq = [[0, 0], [1, 0], [0, 0], [0, 1], [0, 0]][step % 5];
-    const mem = [false, true, true, false, false][step % 5];
-    const up = { kind: 'switch', x: -220, y: -60, pressed: !!seq[0], out: !!seq[0] };
-    const down = { kind: 'switch', x: -220, y: 80, pressed: !!seq[1], out: !!seq[1] };
-    const ff = { kind: 'flipflop', x: 10, y: 10, memory: mem, out: mem };
-    parts = [up, down, ff]; wires = [[up, ff, 0], [down, ff, 1], [ff, lamp, 0]];
-    ff.ins = seq.map(Boolean); lamp.out = mem;
-  } else {
-    const combos = kind === 'not' ? [[0], [1]] : [[0, 0], [1, 0], [0, 1], [1, 1]];
-    const ins = combos[step % combos.length].map(Boolean);
-    const fn = { and: (a, b) => a && b, or: (a, b) => a || b, xor: (a, b) => a !== b, not: (a) => !a }[kind];
-    const gate = { kind, x: 10, y: 10, out: fn(...ins) };
-    const sws = ins.map((v, i) => ({ kind: 'switch', x: -210, y: ins.length === 1 ? 10 : (i ? 80 : -60), pressed: v, out: v }));
-    parts = [...sws, gate]; wires = [...sws.map((sw, i) => [sw, gate, i]), [gate, lamp, 0]];
-    gate.ins = ins; lamp.out = gate.out;
+    ctx.strokeStyle = L.sight.out ? 'rgba(255,190,40,0.9)' : 'rgba(90,100,120,0.3)';
+    ctx.beginPath(); ctx.moveTo(L.sight.x, L.sight.y); ctx.lineTo(L.toyAt.x, L.toyAt.y - 10); ctx.stroke(); ctx.setLineDash([]);
+    drawToy(ctx, L.toy, L.toyAt.x, L.toyAt.y, 30 + Math.sin(t * 4) * 2);
   }
-  for (const [a, b, slot] of wires) drawWire(ctx, outputPort(a), inputPort(b, slot), a.out, t);
-  for (const p of parts) drawPart(ctx, p, p.ins || [], t, { toy: p.toy });
-  drawPart(ctx, lamp, [lamp.out], t);
+  for (const [a, b, slot] of L.wires) drawWire(ctx, outputPort(L.parts[a]), inputPort(L.parts[b], slot), L.parts[a].out, t);
+  for (const p of L.parts) drawPart(ctx, p, p.ins || [], t, { toy: p.toy });
+  // until something has been tried, a finger shows where to tap
+  const tapAt = L.toy ? L.toyAt : L.parts.find((p) => p.tap != null);
+  if (tapAt && !demo.tried && demo.age > 1) drawHand(ctx, tapAt, tapAt, demo.age);
+  if (demo.ready) {
+    const s = 1 + Math.sin(t * 4) * 0.05, c = DEMO_DONE;
+    ctx.save(); ctx.translate(c.x, c.y); ctx.scale(s, s);
+    ctx.beginPath(); ctx.arc(0, 0, c.r, 0, Math.PI * 2);
+    ctx.fillStyle = '#57b65d'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 9; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(-15, 1); ctx.lineTo(-4, 13); ctx.lineTo(16, -11); ctx.stroke();
+    ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -654,7 +706,13 @@ export function makerCells() {
 }
 
 export function drawMaker(ctx, chosen, t) {
+  // it's the basket's sign, big: choosing toys here is choosing what the
+  // basket will want
+  const px = MAKER.x + MAKER.cell * 1.5;
+  fillR(ctx, px - 9, MAKER.y + MAKER.cell * 3 + 10, 18, 600 - (MAKER.y + MAKER.cell * 3 + 10), 5, '#a06c2c');
+  basketShape(ctx, px, 640);
   fillR(ctx, MAKER.x - 20, MAKER.y - 20, MAKER.cell * 3 + 40, MAKER.cell * 3 + 40, 24, '#ffffff');
+  ctx.lineWidth = 8; ctx.strokeStyle = '#b07a38'; rrect(ctx, MAKER.x - 20, MAKER.y - 20, MAKER.cell * 3 + 40, MAKER.cell * 3 + 40, 24); ctx.stroke();
   for (const c of makerCells()) {
     const on = chosen.includes(c.i);
     if (on) {

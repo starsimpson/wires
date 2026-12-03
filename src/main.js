@@ -4,7 +4,7 @@ import { PUZZLES, GRABBER, ALL_PARTS, MAKER_SHELF, EYE_CYCLE, sameItem, shelfSlo
 import {
   W, H, BELT_Y, SPOT_X, BASKET, SHELF, drawWorkshop, drawBasket, drawWire, wirePoints, bezier, drawPart,
   drawSight, drawArm, drawGoalCard, drawTop, topButtons, drawToy, starPath, drawShelf, shelfCells, drawHand,
-  MAKER, makerCells, drawMaker, drawSpotlight, drawDemo, DEMO,
+  MAKER, makerCells, drawMaker, drawSpotlight, drawDemo, DEMO, DEMO_DONE, demoLayout, signCell,
 } from './draw.js';
 import * as sound from './sound.js';
 import { makeBuddy, updateBuddy, drawBuddy, hop, cheer } from './buddy.js';
@@ -49,6 +49,7 @@ let machine = makeMachine([]);
 let shelf = [];          // loose parts still on the shelf (the workbench has endless parts)
 const builds = new Map(); // what's been built in each puzzle, kept while the page is open
 let toys = [], basket = [], arm = null;
+let proof = [];  // per toy: has the machine done the right thing with it?
 let progress = 0, finished = false, caught = 0, lampRun = 0, blinks = 0, lampWas = false;
 let makerChosen = [];
 let time = 0, beltShift = 0, spawnIn = 0, bellIn = 0, celebrate = 0, idle = 0;
@@ -62,6 +63,8 @@ let party = null;      // the celebration on screen
 let partyCount = store.get('wires2-party', 0);
 let topPress = null;   // while guiding, top buttons need a long press
 const buddy = makeBuddy();
+let buddyTouch = 0;
+let tuned = store.get('wires2-tuned', false); // has a matcher ever been changed by tapping?
 
 const isBench = () => mode === 'bench';
 const isMaker = () => mode === 'maker';
@@ -80,6 +83,7 @@ function load(key) {
   saveBench();
   mode = key;
   toys = []; basket = []; arm = null; sparks.length = 0;
+  proof = ALL_TOYS.map(() => false);
   progress = 0; finished = false; caught = 0; lampRun = 0; blinks = 0; lampWas = false;
   spawnIn = 0.3; celebrate = 0; idle = 0; makerChosen = [];
   party = null; demo = null; guiding = false;
@@ -95,7 +99,7 @@ function load(key) {
     const b = builds.get(key);
     if (b) ({ machine, shelf } = b);
     else { machine = makeMachine(puzzle.grabber ? [GRABBER] : []); shelf = [...puzzle.shelf]; }
-    if (puzzle.teach && !shown.includes(puzzle.teach)) demo = { kind: puzzle.teach, age: 0 };
+    if (puzzle.teach && !shown.includes(puzzle.teach)) demo = newDemo(puzzle.teach);
     guiding = !!(puzzle.guide && typeof key === 'number' && !taught.includes(key) && !b);
   }
   nextId = 1 + Math.max(0, ...machine.parts.map((p) => +String(p.id).replace(/\D/g, '') || 0));
@@ -121,10 +125,12 @@ const worthStopping = () => machine.parts.some((p) => p.kind === 'eye') || machi
 function newToy() {
   let pool = ALL_TOYS;
   const g = puzzle && puzzle.goal;
-  if (typeof g === 'function') {
-    // about half the toys are ones to catch, so there's always something to do
-    const want = ALL_TOYS.filter((t) => g(t)), other = ALL_TOYS.filter((t) => !g(t));
-    pool = other.length && (Math.random() < 0.5 || !want.length) ? other : want;
+  if (typeof g === 'function' && puzzle) {
+    // toys not yet proved come first, and not one that's already coming
+    const coming = (t) => toys.some((x) => x.state !== 'held' && x.x < SPOT_X && x.color === t.color && x.shape === t.shape);
+    const left = ALL_TOYS.filter((t, i) => !proof[i]);
+    pool = left.filter((t) => !coming(t));
+    if (!pool.length) pool = left.length ? left : ALL_TOYS;
   } else if (g === 'remember' && Math.random() < 0.35) {
     pool = ALL_TOYS.filter((t) => t.color === 'red');
   }
@@ -142,7 +148,7 @@ function moveToys(dt) {
   for (const t of onBelt) {
     if (t.state === 'look') {
       t.wait -= dt;
-      if (t.wait <= 0 && !(arm && arm.toy === t)) { t.state = 'belt'; t.looked = true; }
+      if (t.wait <= 0 && !(arm && arm.toy === t)) { t.state = 'belt'; t.looked = true; judge(t, false); }
     } else {
       let nx = Math.min(t.x + SPEED * dt, ahead - 80);
       if (!t.looked && t.x <= SPOT_X && nx >= SPOT_X) {
@@ -196,6 +202,7 @@ function armPos() {
 
 function drop(toy) {
   toys = toys.filter((t) => t !== toy);
+  judge(toy, true);
   if (puzzle && typeof puzzle.goal === 'function' && !puzzle.goal(toy)) {
     // not one of these: it hops back out onto the belt, no harm done
     sound.boing();
@@ -206,7 +213,26 @@ function drop(toy) {
   sound.ding();
   hop(buddy);
   burst(BASKET.x, BASKET.y - 40, 12, ['#ffc93c', '#ffffff']);
-  if (puzzle && !finished) { caught++; progress = caught / 3; if (caught >= 3) win(); }
+}
+
+// A catching puzzle is done once the machine has done the right thing with
+// every one of the nine toys: caught each one the sign wants, and let each
+// other one go by. Each is ticked on the sign; doing the wrong thing with
+// a toy takes just its tick away again.
+function judge(toy, caughtIt) {
+  if (!puzzle || typeof puzzle.goal !== 'function' || finished) return;
+  if (!caughtIt && !machine.wires.some((w) => w.to === 'grab')) return; // nothing was trying
+  const i = toyIndex(toy);
+  const right = puzzle.goal(toy) === caughtIt;
+  if (right && !proof[i]) {
+    const c = signCell(i);
+    burst(c.x, c.y, 10, ['#57b65d', '#ffffff', '#ffc93c']);
+    if (!caughtIt) sound.click();
+  }
+  proof[i] = right;
+  const n = proof.filter(Boolean).length;
+  progress = n / proof.length;
+  if (n === proof.length) win();
 }
 
 function win() {
@@ -237,7 +263,12 @@ function update(dt) {
   if (hasBelt()) moveToys(dt);
   if (hasGrabber()) moveArm(dt);
   checkLampGoals(dt);
-  if (demo) demo.age += dt;
+  if (demo) {
+    demo.age += dt;
+    // the tick to close comes once something has been tried (or after a
+    // while, or straight away for a clock, which has nothing to press)
+    if (demo.tried || demo.age > 8 || (demo.kind === 'clock' && demo.age > 2)) demo.ready = true;
+  }
   if (party) stepParty(party, dt);
   if (topPress && time - topPress.at > 0.8) { const k = topPress.key; topPress = null; load(k); sound.click(); }
   updateGuide();
@@ -313,10 +344,29 @@ function stepAllows(st, p) {
   return dist(p, pts.a) < (st.do === 'take' ? 70 : 60);
 }
 
+// ---- trying out a new part ---------------------------------------------------------
+function newDemo(kind) { return { kind, age: 0, sw: [false, false], toy: 0, mem: false, tried: false, ready: false }; }
+function demoTap(p) {
+  const q = { x: p.x - (DEMO.x + DEMO.w / 2), y: p.y - (DEMO.y + DEMO.h / 2) };
+  if (demo.ready && dist(q, DEMO_DONE) < DEMO_DONE.r + 12) {
+    if (!shown.includes(demo.kind)) { shown.push(demo.kind); store.set('wires2-shown', shown); }
+    demo = null; hop(buddy); sound.click();
+    return;
+  }
+  const L = demoLayout(demo.kind, demo, time);
+  if (L.toy && dist(q, L.toyAt) < 60) { demo.toy++; demo.tried = true; sound.click(); return; }
+  for (const part of L.parts) {
+    if (part.tap != null && dist(q, part) < 55) {
+      demo.sw[part.tap] = !demo.sw[part.tap]; demo.tried = true; sound.click();
+      return;
+    }
+  }
+}
+
 // ---- the buddy ----------------------------------------------------------------
 function moveBuddy(dt) {
   const spot = toyAtSpot();
-  let follow = !!drag;
+  let follow = drag ? 'finger' : null;
   if (drag && drag.type === 'part') {
     buddy.target = { x: drag.part.x, y: drag.part.y - KINDS[drag.part.kind].h / 2 - 30 };
     buddy.carry = true;
@@ -327,14 +377,17 @@ function moveBuddy(dt) {
     buddy.carry = false;
     const st = currentStep(), pts = st && stepPoints(st);
     if (pts && idle > 0.6) {
-      // showing how: ride along with the pointing finger
-      const h = handAt(pts.a, pts.b, idle);
+      // showing how: ride along with the pointing finger, and when it
+      // starts over, glide back rather than jump
+      const h = handAt(pts.a, pts.b, idle - 0.6);
       buddy.target = { x: h.x, y: h.y - (st.do === 'take' ? 95 : 50) };
-      buddy.away = 0; follow = true;
+      buddy.away = 0; follow = 'chase';
     }
   }
   buddy.look = spot || (drag && (drag.at || drag.part)) || null;
-  updateBuddy(buddy, dt, follow);
+  // just after a tap it hurries over, then it can wander home in a while
+  buddyTouch = Math.max(0, buddyTouch - dt);
+  updateBuddy(buddy, dt, follow || (buddyTouch > 0 ? 'chase' : null));
 }
 function handAt(a, b, t) {
   const p = Math.min(1, (t % 2.4) / 1.6), e = p * p * (3 - 2 * p);
@@ -343,7 +396,16 @@ function handAt(a, b, t) {
 
 // ---- the show-me hand, for the first puzzles --------------------------------
 function hint() {
-  if (guiding || demo) return null;
+  if (guiding || demo || drag) return null;
+  if (isMaker()) {
+    // tap some toys, then the tick
+    if (!makerChosen.length && idle > 2) { const c = makerCells()[0]; return { a: c, b: c }; }
+    if (makerChosen.length && idle > 3) return { a: MAKER.done, b: MAKER.done };
+    return null;
+  }
+  // the first time a matcher that can be changed is out, show tapping it
+  const tun = !tuned && machine.parts.find((p) => p.kind === 'eye' && p.item && p.item.tunable);
+  if (tun && idle > 2) return { a: tun, b: tun };
   if (typeof mode !== 'number' || mode > 2 || finished || idle < 4) return null;
   const cells = shelfCells(shelfSlots(shelf)).filter((c) => c.count);
   if (cells.length) return { a: cells[0], b: { x: 380, y: 360 } };
@@ -416,7 +478,7 @@ canvas.addEventListener('pointerdown', (e) => {
   // lost to a system gesture) is dropped here so the board never gets stuck.
   if (drag) { drag = null; saveBench(); }
   const p = toBoard(e);
-  buddy.target = { x: p.x, y: p.y - 60 }; buddy.away = 0;
+  if (!demo) { buddy.target = { x: p.x, y: p.y - 60 }; buddy.away = 0; buddyTouch = 0.5; }
 
   for (const b of topButtons(PUZZLES.length, custom.length)) {
     if (dist(p, b) < b.r + 8) {
@@ -426,16 +488,12 @@ canvas.addEventListener('pointerdown', (e) => {
       return;
     }
   }
-  if (demo) {
-    // any tap closes the show
-    if (demo.age > 0.8) { shown.push(demo.kind); store.set('wires2-shown', shown); demo = null; hop(buddy); sound.click(); }
-    return;
-  }
+  if (demo) { demoTap(p); return; }
   if (isMaker()) { makerTap(p); return; }
   if (finished && party && party.age > 1 && dist(p, NEXT) < NEXT.r + 10) { load(nextKey()); sound.click(); return; }
   if (finished && party && party.age < 1) return;
   // tap the buddy to see the show of this puzzle's new part again
-  if (!drag && dist(p, buddy) < 36 && puzzle && puzzle.teach) { demo = { kind: puzzle.teach, age: 0 }; return; }
+  if (!drag && dist(p, buddy) < 36 && puzzle && puzzle.teach) { demo = newDemo(puzzle.teach); return; }
   const st = currentStep();
   if (st && !stepAllows(st, p)) { hop(buddy); return; }
 
@@ -525,6 +583,7 @@ function endDrag(e) {
     else if (d.part.kind === 'eye' && d.part.item && d.part.item.tunable) {
       const i = EYE_CYCLE.findIndex((s) => JSON.stringify(s) === JSON.stringify(d.part.see || {}));
       d.part.see = { ...EYE_CYCLE[(i + 1) % EYE_CYCLE.length] };
+      if (!tuned) { tuned = true; store.set('wires2-tuned', true); }
       sound.click();
     }
   } else if (!d.part.fixed && d.part.x - KINDS[d.part.kind].w / 4 < shelfRight()) {
@@ -556,7 +615,7 @@ function draw() {
 
   drawWorkshop(ctx, beltShift, hasBelt());
   const catching = puzzle && typeof puzzle.goal === 'function';
-  if (hasGrabber()) drawBasket(ctx, basket, catching ? puzzle.goal : null, catching ? basket.slice(0, 3) : []);
+  if (hasGrabber()) drawBasket(ctx, basket, catching ? puzzle.goal : null, proof, toyAtSpot() && toyIndex(toyAtSpot()), time);
   if (isMaker()) {
     drawMaker(ctx, makerChosen, time);
   } else {
@@ -590,7 +649,7 @@ function draw() {
   if (pts && !drag) {
     drawSpotlight(ctx, [{ ...pts.a, r: st.do === 'take' ? 70 : 64 }, { ...pts.b, r: st.do === 'take' ? 110 : 64 }], Math.min(1, idle * 2));
     if (idle > 0.6) {
-      const h = handAt(pts.a, pts.b, idle);
+      const h = handAt(pts.a, pts.b, idle - 0.6);
       if (st.do === 'take') {
         // a see-through copy of the part, carried by the buddy
         ctx.save(); ctx.globalAlpha = 0.5;
@@ -605,13 +664,13 @@ function draw() {
   }
   const h = hint();
   if (h && !drag) drawHand(ctx, h.a, h.b, idle);
+  drawBuddy(ctx, buddy, time);
   if (demo) {
     drawSpotlight(ctx, [], Math.min(1, demo.age * 3));
     ctx.save(); ctx.globalAlpha = Math.min(1, demo.age * 3);
-    drawDemo(ctx, demo.kind, demo.age);
+    drawDemo(ctx, demo, demo.age);
     ctx.restore();
   }
-  drawBuddy(ctx, buddy, time);
   if (finished) drawFinish();
   for (const s of sparks) {
     ctx.save();
@@ -655,7 +714,7 @@ document.addEventListener('visibilitychange', () => { last = performance.now(); 
 window.wires = {
   get mode() { return mode; }, get machine() { return machine; }, get shelf() { return shelf; },
   get finished() { return finished; }, get toys() { return toys; }, get basket() { return basket; },
-  get progress() { return progress; }, load,
+  get progress() { return progress; }, get proof() { return proof; }, load,
   // run the game forward by `secs` without waiting for the screen
   advance(secs) { for (let i = 0; i < secs * 60; i++) update(1 / 60); draw(); },
   get guiding() { return guiding; }, get demo() { return demo; }, get step() { return currentStep(); }, buddy,

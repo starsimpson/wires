@@ -20,17 +20,20 @@ export function makeBuddy() {
 export function hop(b, big = false) { b.hop = big ? 0.7 : 0.45; }
 export function cheer(b, secs = 2.5) { b.cheer = secs; hop(b, true); }
 
-// Move toward the target like a spring, so it zips and settles.
-export function updateBuddy(b, dt, fingerDown) {
-  if (!fingerDown) {
+// Move toward the target smoothly, slowing as it arrives, never springing
+// past it. how: 'finger' keeps up with a finger, 'chase' follows the
+// showing finger, and otherwise it strolls (home, slowly, after a while).
+export function updateBuddy(b, dt, how) {
+  if (!how) {
     b.away += dt;
-    if (b.away > 2.5) b.target = { ...HOME };
+    if (b.away > 4) b.target = { ...HOME };
   } else b.away = 0;
-  const k = fingerDown ? 260 : 60, damp = fingerDown ? 26 : 11;
-  const ax = (b.target.x - b.x) * k - b.vx * damp;
-  const ay = (b.target.y - b.y) * k - b.vy * damp;
-  b.vx += ax * dt; b.vy += ay * dt;
-  b.x += b.vx * dt; b.y += b.vy * dt;
+  const [rate, max] = how === 'finger' ? [16, 1400] : how === 'chase' ? [6, 650] : [2.2, 170];
+  const dx = b.target.x - b.x, dy = b.target.y - b.y, d = Math.hypot(dx, dy);
+  const step = Math.min(d, Math.min(max * dt, d * (1 - Math.exp(-rate * dt))));
+  const nx = d ? b.x + (dx / d) * step : b.x, ny = d ? b.y + (dy / d) * step : b.y;
+  b.vx = (nx - b.x) / Math.max(dt, 1e-3); b.vy = (ny - b.y) / Math.max(dt, 1e-3);
+  b.x = nx; b.y = ny;
   if (Math.abs(b.vx) > 30) b.face = Math.sign(b.vx);
   b.hop = Math.max(0, b.hop - dt);
   b.cheer = Math.max(0, b.cheer - dt);
@@ -46,7 +49,7 @@ export function drawBuddy(ctx, b, t, opts = {}) {
   if (opts.ghost) ctx.globalAlpha *= 0.55;
 
   // a little motion trail when zipping
-  if (speed > 300) {
+  if (speed > 500) {
     ctx.fillStyle = 'rgba(255,190,60,0.25)';
     for (let i = 1; i <= 3; i++) {
       ctx.beginPath(); ctx.arc(x - b.vx * 0.012 * i, y - b.vy * 0.012 * i, 22 - i * 5, 0, Math.PI * 2); ctx.fill();

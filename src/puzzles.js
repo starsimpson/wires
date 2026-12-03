@@ -62,7 +62,8 @@ export const PUZZLES = [
   },
   {
     goal: (t) => t.color !== 'blue', belt: true, grabber: true,
-    shelf: [eye(blue), { kind: 'not' }], teach: 'not',
+    // YES and NOT side by side, so NOT is seen as the opposite of YES
+    shelf: [eye(blue), { kind: 'yes' }, { kind: 'not' }], teach: 'yesnot',
     solution: { parts: [{ id: 'e', ...eye(blue) }, { id: 'n', kind: 'not' }], wires: [{ from: 'e', to: 'n' }, { from: 'n', to: 'grab' }] },
   },
   {
@@ -108,17 +109,22 @@ export const PUZZLES = [
 // An eye with `tunable` changes what it looks for when tapped.
 export const ALL_PARTS = [
   { kind: 'switch' }, { kind: 'eye', see: red, tunable: true },
-  { kind: 'and' }, { kind: 'or' }, { kind: 'not' }, { kind: 'xor' },
+  { kind: 'and' }, { kind: 'or' }, { kind: 'yes' }, { kind: 'not' }, { kind: 'xor' },
   { kind: 'flipflop' }, { kind: 'clock' }, { kind: 'delay' },
   { kind: 'lamp' }, { kind: 'bell' },
 ];
 
-// The shelf for puzzles made in the puzzle maker: enough to build any rule.
+// The shelf for puzzles made in the puzzle maker: enough to build any
+// choice of toys. A matcher's plug can feed many wires, so six matchers
+// (three colours, three shapes) are all that's ever needed; any choice is
+// at most four "colour AND shape" pairs (or NOT of at most four), joined
+// with ORs.
+const tunable = () => ({ kind: 'eye', see: red, tunable: true });
 export const MAKER_SHELF = [
-  { kind: 'eye', see: red, tunable: true }, { kind: 'eye', see: red, tunable: true },
-  { kind: 'eye', see: red, tunable: true }, { kind: 'eye', see: red, tunable: true },
-  { kind: 'and' }, { kind: 'and' }, { kind: 'or' }, { kind: 'or' },
-  { kind: 'not' }, { kind: 'not' }, { kind: 'xor' }, { kind: 'switch' },
+  ...Array.from({ length: 6 }, tunable),
+  ...Array.from({ length: 4 }, () => ({ kind: 'and' })),
+  ...Array.from({ length: 3 }, () => ({ kind: 'or' })),
+  { kind: 'not' }, { kind: 'not' }, { kind: 'xor' },
 ];
 
 // Tapping a tunable eye changes what it looks for, in this order.

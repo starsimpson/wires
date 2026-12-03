@@ -16,6 +16,7 @@ export const KINDS = {
   and:     { w: 130, h: 104, inputs: 2, output: true },
   or:      { w: 130, h: 104, inputs: 2, output: true },
   not:     { w: 120, h: 84, inputs: 1, output: true },
+  yes:     { w: 120, h: 84, inputs: 1, output: true }, // passes its input straight on
   xor:     { w: 130, h: 104, inputs: 2, output: true },
   flipflop:{ w: 130, h: 110, inputs: 2, output: true }, // top input turns it ON, bottom OFF; it remembers
   clock:   { w: 100, h: 100, inputs: 0, output: true }, // on and off by itself
@@ -71,6 +72,7 @@ export function tick(machine, toy) {
       case 'and': return ins[0] && ins[1];
       case 'or': return ins[0] || ins[1];
       case 'not': return !ins[0];
+      case 'yes': return ins[0];
       case 'xor': return ins[0] !== ins[1];
       case 'flipflop':
         if (ins[1]) p.memory = false;
