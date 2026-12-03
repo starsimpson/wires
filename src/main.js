@@ -1,9 +1,10 @@
-// Wires: join parts with wires to build machines that sort toys.
+// Wires: build machines from loose parts to sort toys.
 import { KINDS, inputPort, outputPort, tick, connect, inputsOf, makeMachine, ALL_TOYS } from './circuit.js';
-import { PUZZLES, GRABBER, TRAY, EYE_CYCLE } from './puzzles.js';
+import { PUZZLES, GRABBER, ALL_PARTS, MAKER_SHELF, EYE_CYCLE, sameItem, shelfSlots } from './puzzles.js';
 import {
-  W, H, BELT_Y, SPOT_X, BASKET, CARD, drawWorkshop, drawBasket, drawWire, wirePoints, bezier,
-  drawPart, drawSight, drawArm, drawGoalCard, drawTop, topButtons, drawToy, starPath, rrect,
+  W, H, BELT_Y, SPOT_X, BASKET, SHELF, drawWorkshop, drawBasket, drawWire, wirePoints, bezier, drawPart,
+  drawSight, drawArm, drawGoalCard, drawTop, topButtons, drawToy, starPath, drawShelf, shelfCells, drawHand,
+  MAKER, makerCells, drawMaker,
 } from './draw.js';
 import * as sound from './sound.js';
 
@@ -27,56 +28,69 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// ---- saved progress -----------------------------------------------------
+// ---- saved things ---------------------------------------------------------
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full */ } },
 };
-const done = store.get('wires-done', PUZZLES.map(() => false));
+const done = store.get('wires-done', []);
 while (done.length < PUZZLES.length) done.push(false);
+let custom = store.get('wires-custom', []); // puzzles made in the maker: lists of toy numbers
+const MAX_CUSTOM = 4;
 
-// ---- the current puzzle (or the free workbench) -------------------------
-const NEED = 3; // catches to finish a puzzle
-let mode = 0;   // puzzle index, or 'bench'
+// ---- what's on screen ------------------------------------------------------
+// mode: a puzzle number, 'c0'… for a made puzzle, 'bench' or 'maker'
+let mode = 0;
 let puzzle = null;
-let machine = null;
-let toys = [];
-let basket = [];
-let caught = 0;
-let finished = false;
-let lampTime = 0;
-let arm = null;
+let machine = makeMachine([]);
+let shelf = [];          // loose parts still on the shelf (the workbench has endless parts)
+const builds = new Map(); // what's been built in each puzzle, kept while the page is open
+let toys = [], basket = [], arm = null;
+let progress = 0, finished = false, caught = 0, lampRun = 0, blinks = 0, lampWas = false;
+let makerChosen = [];
+let time = 0, beltShift = 0, spawnIn = 0, bellIn = 0, celebrate = 0, idle = 0;
 let nextId = 1;
-let time = 0;
-let beltShift = 0;
-let spawnIn = 0;
-let bellIn = 0;
 const sparks = [];
-let celebrate = 0;
 
-function hasBelt() { return mode === 'bench' || !puzzle.lamp; }
+const isBench = () => mode === 'bench';
+const isMaker = () => mode === 'maker';
+const hasBelt = () => isBench() || !!(puzzle && puzzle.belt);
+const hasGrabber = () => isBench() || !!(puzzle && puzzle.grabber);
+const toyIndex = (t) => ALL_TOYS.findIndex((a) => a.color === t.color && a.shape === t.shape);
 
-function load(m) {
-  mode = m;
-  toys = []; basket = []; caught = 0; finished = false; lampTime = 0; arm = null; spawnIn = 0.3; celebrate = 0;
-  sparks.length = 0;
-  if (m === 'bench') {
+function puzzleFor(key) {
+  if (typeof key === 'number') return PUZZLES[key];
+  const chosen = custom[+key.slice(1)] || [];
+  return { goal: (t) => chosen.includes(toyIndex(t)), belt: true, grabber: true, shelf: MAKER_SHELF };
+}
+
+function load(key) {
+  if (!isMaker() && !isBench() && puzzle) builds.set(mode, { machine, shelf });
+  saveBench();
+  mode = key;
+  toys = []; basket = []; arm = null; sparks.length = 0;
+  progress = 0; finished = false; caught = 0; lampRun = 0; blinks = 0; lampWas = false;
+  spawnIn = 0.3; celebrate = 0; idle = 0; makerChosen = [];
+  if (isMaker()) { puzzle = null; machine = makeMachine([]); shelf = []; return; }
+  if (isBench()) {
     puzzle = null;
     const saved = store.get('wires-bench', null);
     machine = makeMachine(saved ? saved.parts : [GRABBER], saved ? saved.wires : []);
-    machine.parts.forEach((p) => { p.out = false; if (p.id === 'grab') Object.assign(p, GRABBER); });
-    nextId = 1 + Math.max(0, ...machine.parts.map((p) => +String(p.id).replace(/\D/g, '') || 0));
+    machine.parts.forEach((p) => { if (p.id === 'grab') Object.assign(p, GRABBER); });
+    shelf = ALL_PARTS;
   } else {
-    puzzle = PUZZLES[m];
-    machine = makeMachine([...puzzle.parts, ...(puzzle.lamp ? [] : [GRABBER])]);
-    for (const id of puzzle.press || []) machine.parts.find((p) => p.id === id).pressed = true;
+    puzzle = puzzleFor(key);
+    const b = builds.get(key);
+    if (b) ({ machine, shelf } = b);
+    else { machine = makeMachine(puzzle.grabber ? [GRABBER] : []); shelf = [...puzzle.shelf]; }
   }
+  nextId = 1 + Math.max(0, ...machine.parts.map((p) => +String(p.id).replace(/\D/g, '') || 0));
 }
 
 function saveBench() {
-  if (mode !== 'bench') return;
+  if (!isBench()) return;
   store.set('wires-bench', {
-    parts: machine.parts.map(({ id, kind, x, y, see, pressed }) => ({ id, kind, x, y, see, pressed })),
+    parts: machine.parts.map(({ id, kind, x, y, see, pressed, item }) => ({ id, kind, x, y, see, pressed, item })),
     wires: machine.wires,
   });
 }
@@ -86,26 +100,27 @@ const partById = (id) => machine.parts.find((p) => p.id === id);
 const toyAtSpot = () => toys.find((t) => t.state === 'look') || null;
 
 // ---- toys on the belt -----------------------------------------------------
+const SPEED = 170;
+const LOOK = 2.2; // seconds each toy waits in front of the matchers
 function newToy() {
   let pool = ALL_TOYS;
-  if (puzzle && puzzle.goal) {
+  const g = puzzle && puzzle.goal;
+  if (typeof g === 'function') {
     // about half the toys are ones to catch, so there's always something to do
-    const want = ALL_TOYS.filter((t) => puzzle.goal(t));
-    const other = ALL_TOYS.filter((t) => !puzzle.goal(t));
-    pool = other.length && Math.random() < 0.5 ? other : want;
+    const want = ALL_TOYS.filter((t) => g(t)), other = ALL_TOYS.filter((t) => !g(t));
+    pool = other.length && (Math.random() < 0.5 || !want.length) ? other : want;
+  } else if (g === 'remember' && Math.random() < 0.35) {
+    pool = ALL_TOYS.filter((t) => t.color === 'red');
   }
   const t = pool[Math.floor(Math.random() * pool.length)];
   return { ...t, x: -40, y: BELT_Y - 32, state: 'belt', looked: false, wait: 0 };
 }
 
-const SPEED = 170;
-const LOOK = 2.2; // seconds each toy waits in front of the eyes
 function moveToys(dt) {
   beltShift += SPEED * dt;
   spawnIn -= dt;
   const first = toys.filter((t) => t.state === 'belt' || t.state === 'look').reduce((m, t) => Math.min(m, t.x), Infinity);
   if (spawnIn <= 0 && first > 60) { toys.push(newToy()); spawnIn = 2.4; }
-  // front to back, so each toy can see the one ahead
   const onBelt = toys.filter((t) => t.state === 'belt' || t.state === 'look').sort((a, b) => b.x - a.x);
   let ahead = Infinity;
   for (const t of onBelt) {
@@ -135,18 +150,17 @@ function moveToys(dt) {
 const REST = { x: SPOT_X, y: 545 };
 const DOWN = { x: SPOT_X, y: BELT_Y - 20 };
 const DROP = { x: BASKET.x, y: BASKET.y - 70 };
-function lerp(a, b, p) { return { x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p }; }
+const lerp = (a, b, p) => ({ x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p });
 
 function moveArm(dt) {
   const g = grabber();
   if (!g) return;
   const spot = toyAtSpot();
-  // give the eyes and gates a moment to see the toy before the claw moves
+  // give the matchers and gates a moment to see the toy before the claw moves
   const looked = spot && spot.wait < LOOK - 0.5;
   if (!arm && g.out && looked) arm = { phase: 'down', p: 0, toy: spot };
   if (!arm) return;
-  const len = { down: 0.25, carry: 0.55, back: 0.35 }[arm.phase];
-  arm.p += dt / len;
+  arm.p += dt / { down: 0.25, carry: 0.55, back: 0.35 }[arm.phase];
   if (arm.p < 1) return;
   arm.p = 0;
   if (arm.phase === 'down') { arm.phase = 'carry'; arm.toy.state = 'held'; }
@@ -158,17 +172,13 @@ function armPos() {
   if (!arm) return { ...REST, closed: false };
   const e = arm.p * arm.p * (3 - 2 * arm.p);
   if (arm.phase === 'down') return { ...lerp(REST, DOWN, e), closed: false };
-  if (arm.phase === 'carry') {
-    const q = lerp(DOWN, DROP, e);
-    q.y -= Math.sin(e * Math.PI) * 60;
-    return { ...q, closed: true };
-  }
+  if (arm.phase === 'carry') { const q = lerp(DOWN, DROP, e); q.y -= Math.sin(e * Math.PI) * 60; return { ...q, closed: true }; }
   return { ...lerp(DROP, REST, e), closed: false };
 }
 
 function drop(toy) {
   toys = toys.filter((t) => t !== toy);
-  if (puzzle && !puzzle.goal(toy)) {
+  if (puzzle && typeof puzzle.goal === 'function' && !puzzle.goal(toy)) {
     // not one of these: it hops back out onto the belt, no harm done
     sound.boing();
     toys.push({ ...toy, state: 'hop', hop: 0, x: BASKET.x, y: BASKET.y - 30 });
@@ -177,17 +187,14 @@ function drop(toy) {
   basket.push(toy);
   sound.ding();
   burst(BASKET.x, BASKET.y - 40, 12, ['#ffc93c', '#ffffff']);
-  if (puzzle && !finished) {
-    caught++;
-    if (caught >= NEED) win();
-  }
+  if (puzzle && !finished) { caught++; progress = caught / 3; if (caught >= 3) win(); }
 }
 
 function win() {
   finished = true;
+  progress = 1;
   celebrate = 0;
-  done[mode] = true;
-  store.set('wires-done', done);
+  if (typeof mode === 'number') { done[mode] = true; store.set('wires-done', done); }
   sound.yay();
   burst(W / 2, H / 2 - 60, 80, ['#ffc93c', '#e63946', '#3a86ff', '#57b65d', '#ffffff']);
 }
@@ -199,19 +206,15 @@ function burst(x, y, n, colors) {
   }
 }
 
-// ---- update -------------------------------------------------------------------
+// ---- update ------------------------------------------------------------------
 let tickIn = 0;
 function update(dt) {
-  time += dt;
-  celebrate += dt;
+  time += dt; celebrate += dt; idle += dt;
   tickIn -= dt;
   if (tickIn <= 0) { tick(machine, toyAtSpot()); tickIn = 0.06; }
-  if (hasBelt()) { moveToys(dt); moveArm(dt); }
-  if (puzzle && puzzle.lamp && !finished) {
-    const lamp = machine.parts.find((p) => p.kind === 'lamp');
-    lampTime = lamp.out ? lampTime + dt : 0;
-    if (lampTime > 0.6) win();
-  }
+  if (hasBelt()) moveToys(dt);
+  if (hasGrabber()) moveArm(dt);
+  checkLampGoals(dt);
   const ringing = machine.parts.some((p) => p.kind === 'bell' && p.out);
   bellIn -= dt;
   if (ringing && bellIn <= 0) { sound.bell(); bellIn = 0.45; }
@@ -222,14 +225,50 @@ function update(dt) {
   }
 }
 
-// ---- touch ------------------------------------------------------------------------
-const TRAY_X = 62;
-const trayItems = () => TRAY.map((t, i) => ({ ...t, x: TRAY_X, y: 125 + i * 68 }));
-const NEXT = { x: W / 2, y: H / 2 + 40, r: 70 };
-let drag = null; // { type: 'wire'|'part', ... }
+function checkLampGoals(dt) {
+  if (!puzzle || finished || typeof puzzle.goal === 'function') return;
+  const lamp = machine.parts.find((p) => p.kind === 'lamp');
+  const on = !!(lamp && lamp.out);
+  lampRun = on ? lampRun + dt : 0;
+  if (puzzle.goal === 'lamp') { progress = on ? Math.min(1, lampRun / 0.6) : 0; if (lampRun > 0.6) win(); }
+  if (puzzle.goal === 'blink') {
+    if (on && !lampWas) blinks++;
+    progress = Math.min(1, blinks / 3);
+    if (blinks >= 3) win();
+  }
+  if (puzzle.goal === 'remember') { progress = Math.min(1, lampRun / 5); if (lampRun > 5) win(); }
+  lampWas = on;
+}
 
-function toBoard(e) { return { x: (e.clientX - ox) / scale, y: (e.clientY - oy) / scale }; }
+// ---- the show-me hand, for the first puzzles --------------------------------
+function hint() {
+  if (typeof mode !== 'number' || mode > 2 || finished || idle < 4) return null;
+  const cells = shelfCells(shelfSlots(shelf)).filter((c) => c.count);
+  if (cells.length) return { a: cells[0], b: { x: 380, y: 360 } };
+  const sol = puzzle.solution;
+  const find = (id) => {
+    if (id === 'grab') return grabber();
+    const sp = sol.parts.find((p) => p.id === id);
+    return machine.parts.find((p) => p.item && sameItem(p.item, { kind: sp.kind, see: sp.see }));
+  };
+  for (const w of sol.wires) {
+    const a = find(w.from), b = find(w.to);
+    if (a && b && !machine.wires.some((x) => x.from === a.id && x.to === b.id)) {
+      return { a: outputPort(a), b: inputPort(b, w.slot || 0) };
+    }
+  }
+  const sw = machine.parts.find((p) => p.kind === 'switch' && !p.pressed);
+  if (sw) return { a: sw, b: sw };
+  return null;
+}
+
+// ---- touch ------------------------------------------------------------------------
+const NEXT = { x: W / 2, y: H / 2 + 40, r: 70 };
+let drag = null;
+
+const toBoard = (e) => ({ x: (e.clientX - ox) / scale, y: (e.clientY - oy) / scale });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const shelfRight = () => SHELF.x + (shelfSlots(shelf).length > 6 ? SHELF.w : 140);
 
 function hitPart(p) {
   for (let i = machine.parts.length - 1; i >= 0; i--) {
@@ -243,10 +282,7 @@ function nearestPort(p, want, max = 44) {
   let best = null, bd = max;
   for (const q of machine.parts) {
     const k = KINDS[q.kind];
-    if (want !== 'in' && k.output) {
-      const d = dist(p, outputPort(q));
-      if (d < bd) { bd = d; best = { part: q, kind: 'out' }; }
-    }
+    if (want !== 'in' && k.output) { const d = dist(p, outputPort(q)); if (d < bd) { bd = d; best = { part: q, kind: 'out' }; } }
     if (want !== 'out') for (let s = 0; s < k.inputs; s++) {
       const d = dist(p, inputPort(q, s));
       if (d < bd) { bd = d; best = { part: q, kind: 'in', slot: s }; }
@@ -264,44 +300,47 @@ function hitWire(p) {
   return null;
 }
 
+function nextKey() {
+  if (typeof mode === 'number') return mode + 1 < PUZZLES.length ? mode + 1 : 'bench';
+  return 'bench';
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   sound.wake();
+  idle = 0;
   // One finger at a time. A drag whose finger-up never arrived (it can get
   // lost to a system gesture) is dropped here so the board never gets stuck.
   if (drag) { drag = null; saveBench(); }
   const p = toBoard(e);
 
-  for (const b of topButtons(PUZZLES.length)) {
-    if (dist(p, b) < b.r + 8) { if (b.i !== mode) { saveBench(); load(b.i); sound.click(); } return; }
+  for (const b of topButtons(PUZZLES.length, custom.length)) {
+    if (dist(p, b) < b.r + 8) { if (b.key !== mode) { load(b.key); sound.click(); } return; }
   }
-  if (finished && dist(p, NEXT) < NEXT.r + 10) {
-    load(mode + 1 < PUZZLES.length ? mode + 1 : 'bench');
-    sound.click();
-    return;
-  }
-  if (mode === 'bench' && p.x < TRAY_X + 55 && p.y > 90 && p.y < 610) {
-    const item = trayItems().reduce((m, t) => (Math.abs(t.y - p.y) < Math.abs(m.y - p.y) ? t : m));
-    const part = { id: `b${nextId++}`, kind: item.kind, x: p.x, y: p.y, out: false, pressed: false, see: item.see && { ...item.see } };
-    machine.parts.push(part);
-    drag = { type: 'part', part, dx: 0, dy: 0, moved: true, id: e.pointerId, isNew: true };
-    canvas.setPointerCapture?.(e.pointerId);
-    sound.click();
+  if (isMaker()) { makerTap(p); return; }
+  if (finished && dist(p, NEXT) < NEXT.r + 10) { load(nextKey()); sound.click(); return; }
+
+  if (p.x < shelfRight() && p.y > SHELF.y && p.y < SHELF.y + SHELF.h) {
+    const cells = shelfCells(shelfSlots(shelf));
+    const c = cells.reduce((m, x) => (!m || dist(x, p) < dist(m, p) ? x : m), null);
+    if (c && dist(c, p) < 80 && c.count) {
+      const item = c.item;
+      if (!isBench()) shelf.splice(shelf.findIndex((x) => sameItem(x, item)), 1);
+      const part = { id: `b${nextId++}`, kind: item.kind, x: p.x, y: p.y, out: false, pressed: false, see: item.see && { ...item.see }, item };
+      machine.parts.push(part);
+      drag = { type: 'part', part, dx: 0, dy: 0, moved: true, id: e.pointerId };
+      canvas.setPointerCapture?.(e.pointerId);
+      sound.click();
+    }
     return;
   }
   const port = nearestPort(p);
   if (port) {
-    if (port.kind === 'out') {
-      drag = { type: 'wire', from: port.part.id, at: p, id: e.pointerId };
-    } else {
+    if (port.kind === 'out') drag = { type: 'wire', from: port.part.id, at: p, id: e.pointerId };
+    else {
       const w = machine.wires.find((w) => w.to === port.part.id && w.slot === port.slot);
-      if (w) {
-        // pick up the end of an existing wire to move it somewhere else
-        machine.wires = machine.wires.filter((x) => x !== w);
-        drag = { type: 'wire', from: w.from, at: p, id: e.pointerId };
-      } else {
-        drag = { type: 'wire', to: port.part.id, slot: port.slot, at: p, id: e.pointerId };
-      }
+      if (w) { machine.wires = machine.wires.filter((x) => x !== w); drag = { type: 'wire', from: w.from, at: p, id: e.pointerId }; }
+      else drag = { type: 'wire', to: port.part.id, slot: port.slot, at: p, id: e.pointerId };
     }
     canvas.setPointerCapture?.(e.pointerId);
     return;
@@ -313,12 +352,25 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   const w = hitWire(p);
-  if (w) {
-    machine.wires = machine.wires.filter((x) => x !== w);
-    sound.snip();
-    saveBench();
-  }
+  if (w) { machine.wires = machine.wires.filter((x) => x !== w); sound.snip(); saveBench(); }
 });
+
+function makerTap(p) {
+  for (const c of makerCells()) {
+    if (dist(p, c) < 60) {
+      makerChosen = makerChosen.includes(c.i) ? makerChosen.filter((i) => i !== c.i) : [...makerChosen, c.i];
+      sound.click();
+      return;
+    }
+  }
+  if (makerChosen.length && dist(p, MAKER.done) < MAKER.done.r + 10) {
+    custom = [...custom, makerChosen].slice(-MAX_CUSTOM);
+    store.set('wires-custom', custom);
+    for (const k of [...builds.keys()]) if (typeof k === 'string') builds.delete(k);
+    sound.yay();
+    load(`c${custom.length - 1}`);
+  }
+}
 
 canvas.addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.id) return;
@@ -328,7 +380,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (drag.part.fixed) return;
   drag.moved = true;
   const k = KINDS[drag.part.kind];
-  drag.part.x = Math.max(k.w / 2 + 20, Math.min(W - k.w / 2 - 20, p.x - drag.dx));
+  drag.part.x = Math.max(k.w / 2, Math.min(W - k.w / 2 - 20, p.x - drag.dx));
   drag.part.y = Math.max(k.h / 2 + 70, Math.min(600 - k.h / 2, p.y - drag.dy));
 });
 
@@ -339,26 +391,21 @@ function endDrag(e) {
   if (d.type === 'wire') {
     const p = toBoard(e);
     let ok = false;
-    if (d.from) {
-      const t = nearestPort(p, 'in', 60);
-      if (t) ok = connect(machine, d.from, t.part.id, t.slot);
-    } else {
-      const t = nearestPort(p, 'out', 60);
-      if (t) ok = connect(machine, t.part.id, d.to, d.slot);
-    }
+    if (d.from) { const t = nearestPort(p, 'in', 60); if (t) ok = connect(machine, d.from, t.part.id, t.slot); }
+    else { const t = nearestPort(p, 'out', 60); if (t) ok = connect(machine, t.part.id, d.to, d.slot); }
     if (ok) sound.snap();
   } else if (!d.moved) {
-    // a tap on a part
     if (d.part.kind === 'switch') { d.part.pressed = !d.part.pressed; sound.click(); }
-    else if (d.part.kind === 'eye' && mode === 'bench') {
+    else if (d.part.kind === 'eye' && d.part.item && d.part.item.tunable) {
       const i = EYE_CYCLE.findIndex((s) => JSON.stringify(s) === JSON.stringify(d.part.see || {}));
       d.part.see = { ...EYE_CYCLE[(i + 1) % EYE_CYCLE.length] };
       sound.click();
     }
-  } else if (mode === 'bench' && d.part.x - KINDS[d.part.kind].w / 2 < TRAY_X + 40 && !d.part.fixed) {
-    // dropped back on the tray: put it away
+  } else if (!d.part.fixed && d.part.x - KINDS[d.part.kind].w / 4 < shelfRight()) {
+    // dropped back on the shelf: put it away
     machine.parts = machine.parts.filter((p) => p !== d.part);
     machine.wires = machine.wires.filter((w) => w.from !== d.part.id && w.to !== d.part.id);
+    if (!isBench() && d.part.item) shelf.push(d.part.item);
     sound.snip();
   }
   saveBench();
@@ -382,20 +429,15 @@ function draw() {
   ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
 
   drawWorkshop(ctx, beltShift, hasBelt());
-  if (hasBelt()) drawBasket(ctx, basket);
-
-  if (mode === 'bench') {
-    fillPanel(10, 90, 105, 520);
-    for (const t of trayItems()) {
-      ctx.save();
-      ctx.translate(t.x, t.y); ctx.scale(0.5, 0.5); ctx.translate(-t.x, -t.y);
-      drawPart(ctx, { ...t, out: false }, [false, false], time);
-      ctx.restore();
-    }
+  if (hasGrabber()) drawBasket(ctx, basket);
+  if (isMaker()) {
+    drawMaker(ctx, makerChosen, time);
   } else {
-    drawGoalCard(ctx, puzzle, caught, puzzle.lamp ? 0 : NEED, time);
+    drawShelf(ctx, shelfSlots(shelf), time, isBench());
+    if (puzzle) drawGoalCard(ctx, puzzle, progress, time);
   }
 
+  const spotToy = toyAtSpot();
   for (const p of machine.parts) if (p.kind === 'eye') drawSight(ctx, p);
   for (const w of machine.wires) {
     const a = partById(w.from), b = partById(w.to);
@@ -406,19 +448,19 @@ function draw() {
     const b = drag.from ? drag.at : inputPort(partById(drag.to), drag.slot);
     drawWire(ctx, a, b, drag.from ? partById(drag.from).out : false, time);
   }
-  for (const p of machine.parts) drawPart(ctx, p, inputsOf(p, machine), time, { lift: drag && drag.part === p });
+  for (const p of machine.parts) drawPart(ctx, p, inputsOf(p, machine), time, { lift: drag && drag.part === p, toy: spotToy });
 
-  if (hasBelt()) {
-    for (const t of toys) if (t.state !== 'held') drawToy(ctx, t, t.x, t.y);
-    const g = grabber();
-    if (g) {
-      const a = armPos();
-      if (arm && arm.toy.state === 'held') drawToy(ctx, arm.toy, a.x, a.y + 4);
-      drawArm(ctx, g, a.x, a.y, a.closed);
-    }
+  if (hasBelt()) for (const t of toys) if (t.state !== 'held') drawToy(ctx, t, t.x, t.y);
+  const g = grabber();
+  if (g) {
+    const a = armPos();
+    if (arm && arm.toy.state === 'held') drawToy(ctx, arm.toy, a.x, a.y + 4);
+    drawArm(ctx, g, a.x, a.y, a.closed);
   }
 
-  drawTop(ctx, mode, done);
+  drawTop(ctx, mode, done, custom.length);
+  const h = hint();
+  if (h && !drag) drawHand(ctx, h.a, h.b, idle);
   if (finished) drawFinish();
   for (const s of sparks) {
     ctx.save();
@@ -430,23 +472,15 @@ function draw() {
   ctx.restore();
 }
 
-function fillPanel(x, y, w, h) {
-  rrect(ctx, x, y, w, h, 18);
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
-  ctx.fill();
-}
-
 function drawFinish() {
-  const a = Math.min(1, celebrate * 3);
   ctx.save();
-  ctx.globalAlpha = a;
+  ctx.globalAlpha = Math.min(1, celebrate * 3);
   ctx.font = '800 110px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineWidth = 16; ctx.lineJoin = 'round';
   ctx.strokeStyle = '#ffffff'; ctx.fillStyle = '#3a3f63';
   ctx.strokeText('Yay!', W / 2, H / 2 - 90);
   ctx.fillText('Yay!', W / 2, H / 2 - 90);
-  // a big "next" arrow button
   const s = 1 + Math.sin(time * 4) * 0.05;
   ctx.translate(NEXT.x, NEXT.y); ctx.scale(s, s);
   ctx.beginPath(); ctx.arc(0, 0, NEXT.r, 0, Math.PI * 2);
@@ -471,7 +505,10 @@ requestAnimationFrame(frame);
 document.addEventListener('visibilitychange', () => { last = performance.now(); });
 
 // For checking from the browser's console while developing.
-window.wires = { get mode() { return mode; }, get machine() { return machine; }, get caught() { return caught; }, get finished() { return finished; }, get toys() { return toys; }, get basket() { return basket; }, load,
+window.wires = {
+  get mode() { return mode; }, get machine() { return machine; }, get shelf() { return shelf; },
+  get finished() { return finished; }, get toys() { return toys; }, get basket() { return basket; },
+  get progress() { return progress; }, load,
   // run the game forward by `secs` without waiting for the screen
   advance(secs) { for (let i = 0; i < secs * 60; i++) update(1 / 60); draw(); },
 };

@@ -1,94 +1,121 @@
-// The puzzles, in order. Each sets out parts on the board; the player joins
-// them with wires. The board is 1000 × 750 units.
+// The puzzles, in order. Each puts loose parts on a shelf; the player takes
+// them out, places them, and joins them with wires. The board is
+// 1000 × 750 units.
 //
-// goal(toy) says which toys should be caught. A puzzle with `lamp: true`
-// is done when the lamp is lit instead. `solution` is one machine that
-// works (the tests check it); it is never shown.
+// goal says what finishes the puzzle:
+//   a function (toy) => true for the toys to catch: catch three of them
+//   'lamp':     light the lamp
+//   'blink':    make the lamp blink on and off by itself
+//   'remember': keep the lamp lit after a red toy has gone by
+// belt / grabber say whether the toy belt and the grabber are there.
+// `solution` is one machine that works; the tests check it, and that its
+// parts are all on the shelf. It is never shown.
 
 export const GRABBER = { id: 'grab', kind: 'grabber', x: 650, y: 440, fixed: true };
 
+const eye = (see) => ({ kind: 'eye', see });
+const red = { color: 'red' }, blue = { color: 'blue' }, yellow = { color: 'yellow' };
+const ball = { shape: 'ball' }, star = { shape: 'star' };
+
 export const PUZZLES = [
   {
-    lamp: true,
-    parts: [
-      { id: 's', kind: 'switch', x: 300, y: 380 },
-      { id: 'l', kind: 'lamp', x: 640, y: 380 },
-    ],
-    solution: [{ from: 's', to: 'l' }],
+    goal: 'lamp',
+    shelf: [{ kind: 'switch' }, { kind: 'lamp' }],
+    solution: { parts: [{ id: 's', kind: 'switch', pressed: true }, { id: 'l', kind: 'lamp' }], wires: [{ from: 's', to: 'l' }] },
   },
   {
-    goal: () => true,
-    parts: [{ id: 's', kind: 'switch', x: 330, y: 440 }],
-    solution: [{ from: 's', to: 'grab' }],
-    press: ['s'],
+    goal: () => true, belt: true, grabber: true,
+    shelf: [{ kind: 'switch' }],
+    solution: { parts: [{ id: 's', kind: 'switch', pressed: true }], wires: [{ from: 's', to: 'grab' }] },
   },
   {
-    goal: (t) => t.color === 'red',
-    parts: [{ id: 'e', kind: 'eye', see: { color: 'red' }, x: 330, y: 440 }],
-    solution: [{ from: 'e', to: 'grab' }],
+    goal: (t) => t.color === 'red', belt: true, grabber: true,
+    shelf: [eye(red)],
+    solution: { parts: [{ id: 'e', ...eye(red) }], wires: [{ from: 'e', to: 'grab' }] },
   },
   {
-    goal: (t) => t.shape === 'star',
-    parts: [
-      { id: 'b', kind: 'eye', see: { shape: 'ball' }, x: 330, y: 330 },
-      { id: 'st', kind: 'eye', see: { shape: 'star' }, x: 330, y: 540 },
-    ],
-    solution: [{ from: 'st', to: 'grab' }],
+    goal: (t) => t.shape === 'star', belt: true, grabber: true,
+    shelf: [eye(ball), eye(star)],
+    solution: { parts: [{ id: 'e', ...eye(star) }], wires: [{ from: 'e', to: 'grab' }] },
   },
   {
-    goal: (t) => t.color !== 'blue',
-    parts: [
-      { id: 'e', kind: 'eye', see: { color: 'blue' }, x: 230, y: 440 },
-      { id: 'n', kind: 'not', x: 430, y: 440 },
-    ],
-    solution: [{ from: 'e', to: 'n' }, { from: 'n', to: 'grab' }],
+    goal: (t) => t.color !== 'blue', belt: true, grabber: true,
+    shelf: [eye(blue), { kind: 'not' }],
+    solution: { parts: [{ id: 'e', ...eye(blue) }, { id: 'n', kind: 'not' }], wires: [{ from: 'e', to: 'n' }, { from: 'n', to: 'grab' }] },
   },
   {
-    goal: (t) => t.color === 'red' && t.shape === 'ball',
-    parts: [
-      { id: 'r', kind: 'eye', see: { color: 'red' }, x: 220, y: 330 },
-      { id: 'b', kind: 'eye', see: { shape: 'ball' }, x: 220, y: 550 },
-      { id: 'a', kind: 'and', x: 440, y: 440 },
-    ],
-    solution: [{ from: 'r', to: 'a', slot: 0 }, { from: 'b', to: 'a', slot: 1 }, { from: 'a', to: 'grab' }],
+    goal: (t) => t.color === 'red' && t.shape === 'ball', belt: true, grabber: true,
+    shelf: [eye(red), eye(ball), { kind: 'and' }, { kind: 'or' }],
+    solution: {
+      parts: [{ id: 'r', ...eye(red) }, { id: 'b', ...eye(ball) }, { id: 'a', kind: 'and' }],
+      wires: [{ from: 'r', to: 'a', slot: 0 }, { from: 'b', to: 'a', slot: 1 }, { from: 'a', to: 'grab' }],
+    },
   },
   {
-    goal: (t) => t.color === 'yellow' || t.shape === 'star',
-    parts: [
-      { id: 'y', kind: 'eye', see: { color: 'yellow' }, x: 220, y: 330 },
-      { id: 'st', kind: 'eye', see: { shape: 'star' }, x: 220, y: 550 },
-      { id: 'o', kind: 'or', x: 440, y: 440 },
-    ],
-    solution: [{ from: 'y', to: 'o', slot: 0 }, { from: 'st', to: 'o', slot: 1 }, { from: 'o', to: 'grab' }],
+    goal: (t) => t.color === 'yellow' || t.shape === 'star', belt: true, grabber: true,
+    shelf: [eye(yellow), eye(star), { kind: 'and' }, { kind: 'or' }],
+    solution: {
+      parts: [{ id: 'y', ...eye(yellow) }, { id: 's', ...eye(star) }, { id: 'o', kind: 'or' }],
+      wires: [{ from: 'y', to: 'o', slot: 0 }, { from: 's', to: 'o', slot: 1 }, { from: 'o', to: 'grab' }],
+    },
   },
   {
-    goal: (t) => t.color === 'red' && t.shape !== 'star',
-    parts: [
-      { id: 'r', kind: 'eye', see: { color: 'red' }, x: 190, y: 325 },
-      { id: 'st', kind: 'eye', see: { shape: 'star' }, x: 190, y: 560 },
-      { id: 'n', kind: 'not', x: 355, y: 560 },
-      { id: 'a', kind: 'and', x: 470, y: 440 },
-    ],
-    solution: [
-      { from: 'r', to: 'a', slot: 0 }, { from: 'st', to: 'n' },
-      { from: 'n', to: 'a', slot: 1 }, { from: 'a', to: 'grab' },
-    ],
+    goal: (t) => t.color === 'red' && t.shape !== 'star', belt: true, grabber: true,
+    shelf: [eye(red), eye(star), { kind: 'not' }, { kind: 'and' }, { kind: 'or' }],
+    solution: {
+      parts: [{ id: 'r', ...eye(red) }, { id: 's', ...eye(star) }, { id: 'n', kind: 'not' }, { id: 'a', kind: 'and' }],
+      wires: [{ from: 'r', to: 'a', slot: 0 }, { from: 's', to: 'n' }, { from: 'n', to: 'a', slot: 1 }, { from: 'a', to: 'grab' }],
+    },
+  },
+  {
+    goal: 'blink',
+    shelf: [{ kind: 'clock' }, { kind: 'lamp' }],
+    solution: { parts: [{ id: 'c', kind: 'clock' }, { id: 'l', kind: 'lamp' }], wires: [{ from: 'c', to: 'l' }] },
+  },
+  {
+    goal: 'remember', belt: true,
+    shelf: [eye(red), { kind: 'flipflop' }, { kind: 'lamp' }],
+    solution: {
+      parts: [{ id: 'e', ...eye(red) }, { id: 'f', kind: 'flipflop' }, { id: 'l', kind: 'lamp' }],
+      wires: [{ from: 'e', to: 'f', slot: 0 }, { from: 'f', to: 'l' }],
+    },
   },
 ];
 
-// Parts that can be taken out on the free workbench.
-export const TRAY = [
-  { kind: 'switch' },
-  { kind: 'eye', see: { color: 'red' } },
-  { kind: 'and' },
-  { kind: 'or' },
-  { kind: 'not' },
-  { kind: 'lamp' },
-  { kind: 'bell' },
+// Every kind of part, for the workbench (there are as many as you like).
+// An eye with `tunable` changes what it looks for when tapped.
+export const ALL_PARTS = [
+  { kind: 'switch' }, { kind: 'eye', see: red, tunable: true },
+  { kind: 'and' }, { kind: 'or' }, { kind: 'not' }, { kind: 'xor' },
+  { kind: 'flipflop' }, { kind: 'clock' }, { kind: 'delay' },
+  { kind: 'lamp' }, { kind: 'bell' },
 ];
 
-// Tapping an eye on the workbench changes what it looks for, in this order.
+// The shelf for puzzles made in the puzzle maker: enough to build any rule.
+export const MAKER_SHELF = [
+  { kind: 'eye', see: red, tunable: true }, { kind: 'eye', see: red, tunable: true },
+  { kind: 'eye', see: red, tunable: true }, { kind: 'eye', see: red, tunable: true },
+  { kind: 'and' }, { kind: 'and' }, { kind: 'or' }, { kind: 'or' },
+  { kind: 'not' }, { kind: 'not' }, { kind: 'xor' }, { kind: 'switch' },
+];
+
+// Tapping a tunable eye changes what it looks for, in this order.
 export const EYE_CYCLE = [
   { color: 'red' }, { color: 'blue' }, { color: 'yellow' },
   { shape: 'ball' }, { shape: 'block' }, { shape: 'star' }, {},
 ];
+
+// Shelf entries are "the same" when kind and what an eye sees match.
+export function sameItem(a, b) {
+  return a.kind === b.kind && JSON.stringify(a.see || {}) === JSON.stringify(b.see || {}) && !!a.tunable === !!b.tunable;
+}
+
+// A shelf as a list of { item, count } for drawing.
+export function shelfSlots(items) {
+  const slots = [];
+  for (const it of items) {
+    const s = slots.find((x) => sameItem(x.item, it));
+    if (s) s.count++; else slots.push({ item: it, count: 1 });
+  }
+  return slots;
+}

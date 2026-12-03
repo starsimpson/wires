@@ -16,6 +16,10 @@ export const KINDS = {
   and:     { w: 130, h: 104, inputs: 2, output: true },
   or:      { w: 130, h: 104, inputs: 2, output: true },
   not:     { w: 120, h: 84, inputs: 1, output: true },
+  xor:     { w: 130, h: 104, inputs: 2, output: true },
+  flipflop:{ w: 130, h: 110, inputs: 2, output: true }, // top input turns it ON, bottom OFF; it remembers
+  clock:   { w: 100, h: 100, inputs: 0, output: true }, // on and off by itself
+  delay:   { w: 150, h: 70, inputs: 1, output: true },  // passes on its input a moment later
   lamp:    { w: 100, h: 110, inputs: 1, output: false },
   bell:    { w: 100, h: 100, inputs: 1, output: false },
   grabber: { w: 130, h: 90, inputs: 1, output: false },
@@ -51,9 +55,14 @@ export function inputsOf(part, machine) {
   return vals;
 }
 
+// Time parts count in ticks (the game ticks about 16 times a second).
+export const CLOCK_TICKS = 16; // on for this many ticks, then off as long
+export const DELAY_TICKS = 16; // how long a delay holds a signal
+
 // One tick: every part updates from the values of a moment ago.
 // toy is the toy in front of the eyes (or null).
 export function tick(machine, toy) {
+  machine.ticks = (machine.ticks || 0) + 1;
   const next = machine.parts.map((p) => {
     const ins = inputsOf(p, machine);
     switch (p.kind) {
@@ -62,6 +71,18 @@ export function tick(machine, toy) {
       case 'and': return ins[0] && ins[1];
       case 'or': return ins[0] || ins[1];
       case 'not': return !ins[0];
+      case 'xor': return ins[0] !== ins[1];
+      case 'flipflop':
+        if (ins[1]) p.memory = false;
+        else if (ins[0]) p.memory = true;
+        return !!p.memory;
+      case 'clock': return Math.floor(machine.ticks / CLOCK_TICKS) % 2 === 0;
+      case 'delay': {
+        // a row of little lights carrying the signal along
+        p.line = p.line || Array(DELAY_TICKS).fill(false);
+        p.line.unshift(ins[0]);
+        return p.line.pop();
+      }
       default: return ins[0]; // lamp, bell, grabber: "on" when powered
     }
   });

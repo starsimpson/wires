@@ -6,7 +6,8 @@ export const H = 750;
 export const BELT_Y = 650;       // middle of the belt
 export const SPOT_X = 650;       // where toys stop to be looked at
 export const BASKET = { x: 880, y: 600 };
-export const CARD = { x: 20, y: 70, w: 260, h: 190 };
+export const CARD = { x: 725, y: 75, w: 255, h: 180 };
+export const SHELF = { x: 10, y: 80, w: 220, h: 530 };
 
 const TOY_COLORS = { red: '#e63946', blue: '#3a86ff', yellow: '#ffc93c' };
 const FONT = 'ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
@@ -173,45 +174,134 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
       break;
     }
     case 'eye': {
-      ctx.beginPath(); ctx.arc(x, y, 48, 0, Math.PI * 2);
-      ctx.fillStyle = part.out ? '#fff6c7' : '#ffffff';
-      ctx.fill();
-      ctx.shadowColor = 'transparent';
-      ctx.lineWidth = part.out ? 8 : 5;
-      ctx.strokeStyle = part.out ? '#ffc93c' : '#596273';
-      ctx.stroke();
-      // the iris shows what this eye looks for
+      // A matcher: its window shows the one thing it matches. A colour is a
+      // blob of paint; a shape is a hole cut in a board, like a shape
+      // sorter. When the toy in front fits, the toy shows in the window.
       const see = part.see || {};
-      const look = Math.atan2(BELT_Y - y, SPOT_X - x);
-      const ix = x + Math.cos(look) * 12, iy = y + Math.sin(look) * 12;
-      ctx.beginPath(); ctx.arc(ix, iy, 27, 0, Math.PI * 2);
-      if (see.color) ctx.fillStyle = TOY_COLORS[see.color];
-      else if (see.shape) ctx.fillStyle = '#3a3f63';
-      else {
-        const g = ctx.createConicGradient ? ctx.createConicGradient(0, ix, iy) : null;
-        if (g) { g.addColorStop(0, '#e63946'); g.addColorStop(0.33, '#ffc93c'); g.addColorStop(0.66, '#3a86ff'); g.addColorStop(1, '#e63946'); ctx.fillStyle = g; }
-        else ctx.fillStyle = '#8e5cc4';
+      if (part.out) { ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 0; }
+      fillR(ctx, left, top, k.w, k.h, 20, part.out ? '#ffc93c' : '#596273');
+      ctx.shadowColor = 'transparent';
+      const wx = left + 11, wy = top + 11, ww = k.w - 22;
+      if (see.shape) {
+        fillR(ctx, wx, wy, ww, ww, 12, '#e0b77a');
+        ctx.fillStyle = 'rgba(120,80,30,0.25)';
+        for (let i = 1; i < 4; i++) ctx.fillRect(wx + 4, wy + i * ww / 4, ww - 8, 2);
+        shapePath(ctx, see.shape, x, y, 24);
+        ctx.fillStyle = '#3b2a1a'; ctx.fill();
+      } else {
+        fillR(ctx, wx, wy, ww, ww, 12, '#ffffff');
+        if (see.color) {
+          ctx.fillStyle = TOY_COLORS[see.color];
+          ctx.beginPath();
+          for (let i = 0; i <= 16; i++) {
+            const a = (i / 16) * Math.PI * 2, r = 26 + (i % 2 ? 4 : -2) + Math.sin(i * 2.3) * 3;
+            if (i) ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); else ctx.moveTo(x + r, y);
+          }
+          ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.arc(x + 22, y + 28, 5, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.setLineDash([6, 6]); ctx.lineWidth = 4; ctx.strokeStyle = '#9aa3ad';
+          ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        }
       }
-      ctx.fill();
-      if (see.shape) { shapePath(ctx, see.shape, ix, iy, 13); ctx.fillStyle = '#ffffff'; ctx.fill(); }
-      else { ctx.beginPath(); ctx.arc(ix, iy, 10, 0, Math.PI * 2); ctx.fillStyle = '#1d1f2e'; ctx.fill(); }
+      if (part.out && opts.toy) drawToy(ctx, opts.toy, x, y, 24);
       break;
     }
     case 'and':
     case 'or':
+    case 'xor':
     case 'not': {
-      fillR(ctx, left, top, k.w, k.h, 20, part.out ? '#ffb347' : '#7d8ba1');
+      // the usual logic symbols, drawn on short leads
+      const fill = part.out ? '#ffb347' : '#a9b6c8';
+      const xL = left + 22, xR = left + k.w - 10, t0 = top + 8, b0 = top + k.h - 8;
       ctx.shadowColor = 'transparent';
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `800 ${part.kind === 'not' ? 34 : 38}px ${FONT}`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(part.kind.toUpperCase(), x + 4, y + 2);
-      // little lights by each input
-      ins.forEach((on, slot) => {
+      ctx.lineCap = 'round';
+      for (let slot = 0; slot < k.inputs; slot++) {
         const p = inputPort(part, slot);
-        ctx.beginPath(); ctx.arc(p.x + 30, p.y, 7, 0, Math.PI * 2);
-        ctx.fillStyle = on ? '#fff3b0' : 'rgba(0,0,0,0.25)'; ctx.fill();
+        ctx.strokeStyle = ins[slot] ? '#ff9f1c' : '#3a3f63'; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(xL + (part.kind === 'or' || part.kind === 'xor' ? 14 : 2), p.y); ctx.stroke();
+      }
+      ctx.strokeStyle = part.out ? '#ff9f1c' : '#3a3f63';
+      ctx.beginPath(); ctx.moveTo(xR, y); ctx.lineTo(outputPort(part).x, y); ctx.stroke();
+      if (opts.lift) { ctx.shadowColor = 'rgba(0,0,0,0.3)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 8; }
+      ctx.beginPath();
+      if (part.kind === 'and') {
+        const r = (b0 - t0) / 2, xm = xR - r;
+        ctx.moveTo(xL, t0); ctx.lineTo(xm, t0); ctx.arc(xm, y, r, -Math.PI / 2, Math.PI / 2); ctx.lineTo(xL, b0); ctx.closePath();
+      } else if (part.kind === 'not') {
+        ctx.moveTo(xL, t0); ctx.lineTo(xR - 18, y); ctx.lineTo(xL, b0); ctx.closePath();
+      } else {
+        const xs = part.kind === 'xor' ? xL + 12 : xL;
+        ctx.moveTo(xs, t0);
+        ctx.quadraticCurveTo(xs + (xR - xs) * 0.6, t0, xR, y);
+        ctx.quadraticCurveTo(xs + (xR - xs) * 0.6, b0, xs, b0);
+        ctx.quadraticCurveTo(xs + 26, y, xs, t0);
+        ctx.closePath();
+      }
+      ctx.fillStyle = fill; ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.lineWidth = 6; ctx.strokeStyle = '#3a3f63'; ctx.lineJoin = 'round'; ctx.stroke();
+      if (part.kind === 'xor') {
+        ctx.beginPath(); ctx.moveTo(xL - 2, t0); ctx.quadraticCurveTo(xL + 24, y, xL - 2, b0); ctx.stroke();
+      }
+      if (part.kind === 'not') {
+        ctx.beginPath(); ctx.arc(xR - 9, y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = fill; ctx.fill(); ctx.stroke();
+      }
+      break;
+    }
+    case 'flipflop': {
+      // memory: a big light that stays as it was left. Green input turns
+      // it on, red input turns it off.
+      fillR(ctx, left, top, k.w, k.h, 18, '#596273');
+      ctx.shadowColor = 'transparent';
+      const on = !!part.memory;
+      if (on) {
+        const g = ctx.createRadialGradient(x + 8, y, 6, x + 8, y, 50);
+        g.addColorStop(0, 'rgba(255,230,120,0.9)'); g.addColorStop(1, 'rgba(255,230,120,0)');
+        ctx.fillStyle = g; ctx.fillRect(left, top, k.w, k.h);
+      }
+      ctx.beginPath(); ctx.arc(x + 10, y, 30, 0, Math.PI * 2);
+      ctx.fillStyle = on ? '#ffe066' : '#3a3f4a'; ctx.fill();
+      ctx.lineWidth = 5; ctx.strokeStyle = on ? '#f4a300' : '#2a2e36'; ctx.stroke();
+      // a pin through it: it stays put
+      ctx.fillStyle = '#d9dee5';
+      ctx.beginPath(); ctx.arc(x + 10, y - 30, 7, 0, Math.PI * 2); ctx.fill();
+      [['#57d163', 0], ['#e5534b', 1]].forEach(([c, slot]) => {
+        const p = inputPort(part, slot);
+        ctx.beginPath(); ctx.arc(p.x + 34, p.y, 11, 0, Math.PI * 2);
+        ctx.fillStyle = c; ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = ins[slot] ? '#fff3b0' : 'rgba(0,0,0,0.3)'; ctx.stroke();
       });
+      break;
+    }
+    case 'clock': {
+      ctx.beginPath(); ctx.arc(x, y, 46, 0, Math.PI * 2);
+      ctx.fillStyle = part.out ? '#fff3c4' : '#ffffff'; ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.lineWidth = 7; ctx.strokeStyle = part.out ? '#ff9f1c' : '#596273'; ctx.stroke();
+      ctx.fillStyle = '#596273';
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(x + Math.cos(a) * 36, y + Math.sin(a) * 36, i % 3 ? 2.5 : 4.5, 0, Math.PI * 2); ctx.fill();
+      }
+      const a = t * Math.PI - Math.PI / 2;
+      ctx.strokeStyle = '#3a3f63'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 30, y + Math.sin(a) * 30); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = '#3a3f63'; ctx.fill();
+      break;
+    }
+    case 'delay': {
+      // a little track: the signal walks along it before it comes out
+      fillR(ctx, left, top, k.w, k.h, 18, '#596273');
+      ctx.shadowColor = 'transparent';
+      const line = part.line || [];
+      const n = 8;
+      for (let i = 0; i < n; i++) {
+        const v = line[Math.floor(((i + 0.5) / n) * line.length)];
+        ctx.beginPath(); ctx.arc(left + 20 + i * ((k.w - 40) / (n - 1)), y, 8, 0, Math.PI * 2);
+        ctx.fillStyle = v ? '#ffb347' : '#3a3f4a'; ctx.fill();
+      }
       break;
     }
     case 'lamp': {
@@ -284,75 +374,183 @@ export function drawArm(ctx, grabber, cx, cy, closed) {
   ctx.stroke();
 }
 
-// The goal: all nine toys, with the ones to catch shown bright and ringed.
-export function drawGoalCard(ctx, puzzle, caught, need, t) {
+// The goal card. For catching: all nine toys, the ones to catch bright
+// and ringed. For the lamp puzzles: a little picture of what should happen.
+export function drawGoalCard(ctx, puzzle, progress, t) {
   const c = CARD;
   fillR(ctx, c.x, c.y, c.w, c.h, 18, '#ffffff');
   ctx.lineWidth = 4; ctx.strokeStyle = '#c9d3dc'; rrect(ctx, c.x, c.y, c.w, c.h, 18); ctx.stroke();
-  if (puzzle.lamp) {
-    // a little picture of the answer's effect: switch on, wire glowing, lamp lit
-    ctx.save();
-    rrect(ctx, c.x, c.y, c.w, c.h, 18);
-    ctx.clip();
-    ctx.translate(c.x + c.w / 2, c.y + c.h / 2 + 8);
-    ctx.scale(0.55, 0.55);
-    const sw = { kind: 'switch', x: -150, y: 0, pressed: true, out: true };
-    const lamp = { kind: 'lamp', x: 150, y: 0, out: true };
-    drawWire(ctx, outputPort(sw), inputPort(lamp, 0), true, t);
-    drawPart(ctx, sw, [], t);
-    drawPart(ctx, lamp, [true], t);
-    ctx.restore();
-  } else {
+  const g = puzzle.goal;
+  if (typeof g === 'function') {
     ALL_TOYS.forEach((toy, i) => {
-      const x = c.x + 52 + (i % 3) * 78, y = c.y + 36 + Math.floor(i / 3) * 50;
-      const want = puzzle.goal(toy);
+      const x = c.x + 52 + (i % 3) * 76, y = c.y + 34 + Math.floor(i / 3) * 56;
+      const want = g(toy);
       if (want) {
-        ctx.beginPath(); ctx.arc(x, y, 23, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2);
         ctx.fillStyle = '#d8f5da'; ctx.fill();
         ctx.lineWidth = 4; ctx.strokeStyle = '#57b65d'; ctx.stroke();
       }
       drawToy(ctx, toy, x, y, 15, want ? 1 : 0.18);
     });
+  } else {
+    ctx.save();
+    rrect(ctx, c.x, c.y, c.w, c.h, 18);
+    ctx.clip();
+    ctx.translate(c.x + c.w / 2, c.y + c.h / 2);
+    ctx.scale(0.5, 0.5);
+    const lamp = { kind: 'lamp', x: 140, y: 10, out: true };
+    if (g === 'lamp') {
+      const sw = { kind: 'switch', x: -150, y: 10, pressed: true, out: true };
+      drawWire(ctx, outputPort(sw), inputPort(lamp, 0), true, t);
+      drawPart(ctx, sw, [], t);
+    } else if (g === 'blink') {
+      lamp.out = Math.floor(t * 1.5) % 2 === 0;
+      drawWire(ctx, { x: -200, y: 10 }, inputPort(lamp, 0), lamp.out, t);
+    } else {
+      // remember: a red toy goes by, and the lamp stays lit afterwards
+      drawToy(ctx, { color: 'red', shape: 'ball' }, -170, 10, 40, 0.5 + 0.5 * Math.abs(Math.sin(t)));
+      ctx.fillStyle = '#9aa3ad';
+      ctx.beginPath(); ctx.moveTo(-90, -10); ctx.lineTo(-40, 10); ctx.lineTo(-90, 30); ctx.closePath(); ctx.fill();
+    }
+    drawPart(ctx, lamp, [lamp.out], t);
+    ctx.restore();
   }
-  // how many caught so far
-  for (let i = 0; i < need; i++) {
-    const x = c.x + c.w / 2 + (i - (need - 1) / 2) * 34, y = c.y + c.h + 22;
+  // how far along: 0..1 shown as three stars
+  for (let i = 0; i < 3; i++) {
+    const x = c.x + c.w / 2 + (i - 1) * 34, y = c.y + c.h + 22;
     starPath(ctx, x, y, 14);
-    ctx.fillStyle = i < caught ? '#ffc93c' : 'rgba(255,255,255,0.8)';
+    ctx.fillStyle = i < Math.floor(progress * 3 + 1e-6) ? '#ffc93c' : 'rgba(255,255,255,0.8)';
     ctx.fill();
     ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(120,90,40,0.5)'; ctx.stroke();
   }
 }
 
-// Puzzle buttons along the top, and the workbench at the right.
-export function topButtons(count) {
+// Buttons along the top: the puzzles, then puzzles made in the maker,
+// then the maker and the workbench at the right.
+export function topButtons(count, custom) {
   const out = [];
-  const size = 46, gap = 14;
-  const x0 = W / 2 - ((count - 1) * (size + gap)) / 2;
-  for (let i = 0; i < count; i++) out.push({ i, x: x0 + i * (size + gap), y: 34, r: size / 2 });
-  out.push({ i: 'bench', x: W - 60, y: 34, r: 28 });
+  for (let i = 0; i < count; i++) out.push({ key: i, x: 44 + i * 54, y: 34, r: 22 });
+  for (let i = 0; i < custom; i++) out.push({ key: `c${i}`, x: 44 + (count + i) * 54 + 10, y: 34, r: 22 });
+  out.push({ key: 'maker', x: W - 128, y: 34, r: 27 });
+  out.push({ key: 'bench', x: W - 56, y: 34, r: 27 });
   return out;
 }
 
-export function drawTop(ctx, current, done) {
-  const btns = topButtons(done.length);
-  for (const b of btns) {
-    const on = b.i === current;
+export function drawTop(ctx, current, done, custom) {
+  for (const b of topButtons(done.length, custom)) {
+    const on = b.key === current;
+    const isCustom = typeof b.key === 'string' && b.key[0] === 'c';
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-    ctx.fillStyle = on ? '#3a3f63' : b.i === 'bench' ? '#ffe8b3' : '#ffffff';
+    ctx.fillStyle = on ? '#3a3f63' : b.key === 'bench' ? '#ffe8b3' : b.key === 'maker' ? '#e3d7ff' : isCustom ? '#efe6ff' : '#ffffff';
     ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = '#9aa3ad'; ctx.stroke();
-    if (b.i === 'bench') {
+    if (b.key === 'bench') {
       // a little toolbox
-      fillR(ctx, b.x - 16, b.y - 6, 32, 20, 4, on ? '#ffc93c' : '#d9534f');
-      ctx.strokeStyle = on ? '#ffc93c' : '#d9534f'; ctx.lineWidth = 4;
+      const c = on ? '#ffc93c' : '#d9534f';
+      fillR(ctx, b.x - 16, b.y - 6, 32, 20, 4, c);
+      ctx.strokeStyle = c; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(b.x - 7, b.y - 6); ctx.lineTo(b.x - 7, b.y - 13); ctx.lineTo(b.x + 7, b.y - 13); ctx.lineTo(b.x + 7, b.y - 6); ctx.stroke();
-    } else if (done[b.i]) {
+    } else if (b.key === 'maker') {
+      // a pencil
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(-0.8);
+      fillR(ctx, -16, -5, 26, 10, 2, on ? '#ffc93c' : '#8e5cc4');
+      ctx.fillStyle = '#f2d29b'; ctx.beginPath(); ctx.moveTo(10, -5); ctx.lineTo(19, 0); ctx.lineTo(10, 5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    } else if (isCustom) {
+      // a toy picture, so it's clear it's one of ours
+      drawToy(ctx, ALL_TOYS[(+b.key.slice(1) * 4) % 9], b.x, b.y, 11);
+    } else if (done[b.key]) {
       starPath(ctx, b.x, b.y, 16); ctx.fillStyle = '#ffc93c'; ctx.fill();
     } else {
+      // the puzzle's number
       ctx.fillStyle = on ? '#ffffff' : '#596273';
-      ctx.font = `800 24px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(b.i + 1), b.x, b.y + 1);
+      ctx.font = `800 22px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(b.key + 1), b.x, b.y + 1);
     }
   }
+}
+
+// The shelf of loose parts down the left. slots: [{ item, count }].
+export function shelfCells(slots) {
+  const cols = slots.length > 6 ? 2 : 1;
+  const rows = Math.ceil(slots.length / cols) || 1;
+  const cw = SHELF.w / 2, rh = Math.min(86, (SHELF.h - 20) / rows);
+  return slots.map((s, i) => ({
+    ...s,
+    x: SHELF.x + (cols === 1 ? 70 : cw / 2 + (i % cols) * cw),
+    y: SHELF.y + 20 + rh / 2 + Math.floor(i / cols) * rh,
+    scale: Math.min(cols === 1 ? 0.75 : 0.55, rh / 150),
+  }));
+}
+
+export function drawShelf(ctx, slots, t, unlimited) {
+  const cells = shelfCells(slots);
+  const cols = slots.length > 6 ? 2 : 1;
+  const w = cols === 1 ? 140 : SHELF.w;
+  fillR(ctx, SHELF.x, SHELF.y, w, SHELF.h, 18, 'rgba(255,255,255,0.75)');
+  // wooden shelf boards
+  ctx.fillStyle = '#c9a477';
+  for (const c of cells) ctx.fillRect(c.x - 52, c.y + 34, 104, 6);
+  for (const c of cells) {
+    ctx.save();
+    ctx.globalAlpha = c.count ? 1 : 0.25;
+    ctx.translate(c.x, c.y); ctx.scale(c.scale, c.scale); ctx.translate(-c.x, -c.y);
+    drawPart(ctx, { ...c.item, x: c.x, y: c.y, out: false }, [false, false], t);
+    ctx.restore();
+    if (!unlimited && c.count > 1) {
+      ctx.beginPath(); ctx.arc(c.x + 38, c.y - 26, 14, 0, Math.PI * 2);
+      ctx.fillStyle = '#3a3f63'; ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = `800 17px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(c.count), c.x + 38, c.y - 25);
+    }
+  }
+  return cells;
+}
+
+// The see-through hand that shows what to do: it moves from a to b.
+export function drawHand(ctx, a, b, t) {
+  const p = Math.min(1, (t % 2.4) / 1.6);
+  const e = p * p * (3 - 2 * p);
+  const x = a.x + (b.x - a.x) * e, y = a.y + (b.y - a.y) * e;
+  ctx.save();
+  ctx.globalAlpha = 0.85 * Math.min(1, (2.4 - (t % 2.4)) * 2);
+  ctx.setLineDash([8, 10]); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(58,63,99,0.35)';
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
+  // a fingertip pressing
+  ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = '#3a3f63'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fillStyle = '#3a3f63'; ctx.fill();
+  ctx.restore();
+}
+
+// The puzzle maker: tap toys to choose which ones should be caught.
+export const MAKER = { x: 300, y: 130, cell: 130, done: { x: 760, y: 520, r: 64 } };
+export function makerCells() {
+  return ALL_TOYS.map((toy, i) => ({ toy, i, x: MAKER.x + 65 + (i % 3) * MAKER.cell, y: MAKER.y + 65 + Math.floor(i / 3) * MAKER.cell }));
+}
+
+export function drawMaker(ctx, chosen, t) {
+  fillR(ctx, MAKER.x - 20, MAKER.y - 20, MAKER.cell * 3 + 40, MAKER.cell * 3 + 40, 24, '#ffffff');
+  for (const c of makerCells()) {
+    const on = chosen.includes(c.i);
+    if (on) {
+      ctx.beginPath(); ctx.arc(c.x, c.y, 52, 0, Math.PI * 2);
+      ctx.fillStyle = '#d8f5da'; ctx.fill();
+      ctx.lineWidth = 7; ctx.strokeStyle = '#57b65d'; ctx.stroke();
+    }
+    drawToy(ctx, c.toy, c.x, c.y, 34, on ? 1 : 0.3);
+  }
+  const d = MAKER.done;
+  const ready = chosen.length > 0;
+  ctx.save();
+  ctx.globalAlpha = ready ? 1 : 0.35;
+  const s = ready ? 1 + Math.sin(t * 4) * 0.04 : 1;
+  ctx.translate(d.x, d.y); ctx.scale(s, s);
+  ctx.beginPath(); ctx.arc(0, 0, d.r, 0, Math.PI * 2);
+  ctx.fillStyle = '#57b65d'; ctx.fill();
+  ctx.lineWidth = 8; ctx.strokeStyle = '#fff'; ctx.stroke();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 14; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(-26, 2); ctx.lineTo(-6, 22); ctx.lineTo(28, -20); ctx.stroke();
+  ctx.restore();
 }
