@@ -1,0 +1,21 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #cfdde5;
+  /* no scrolling, zooming, text selection or long-press menus while playing */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+#board {
+  display: block;
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+}
+
