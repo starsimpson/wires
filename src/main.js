@@ -4,8 +4,9 @@ import { PUZZLES, GRABBER, ALL_PARTS, MAKER_SHELF, EYE_CYCLE, sameItem, shelfSlo
 import {
   W, H, BELT_Y, SPOT_X, BASKET, SHELF, drawWorkshop, drawBasket, drawWire, wirePoints, bezier, drawPart,
   drawSight, drawArm, drawGoalCard, drawTop, topButtons, drawToy, starPath, drawShelf, shelfCells, drawHand,
-  MAKER, makerCells, drawMaker, drawSpotlight, drawDemo, DEMO, DEMO_DONE, demoLayout, signCell,
+  MAKER, makerCells, drawMaker, drawSpotlight, drawDemo, DEMO, DEMO_DONE, demoLayout, signCell, SIGN, CARD,
 } from './draw.js';
+import { findSpot, clear, ROOMY } from './place.js';
 import * as sound from './sound.js';
 import { makeBuddy, updateBuddy, drawBuddy, hop, cheer } from './buddy.js';
 import { makeParty, stepParty, drawParty, KINDS as PARTIES } from './party.js';
@@ -105,6 +106,8 @@ function load(key) {
     machine = makeMachine(saved ? saved.parts : [GRABBER], saved ? saved.wires : []);
     machine.parts.forEach((p) => { if (p.id === 'grab') Object.assign(p, GRABBER); });
     shelf = ALL_PARTS;
+    // anything saved in a pile is spread out
+    machine.parts.forEach((p, i) => { if (!p.fixed) Object.assign(p, findSpot(p, [grabber(), ...machine.parts.slice(0, i)].filter(Boolean), { left: shelfRight() })); });
   } else {
     puzzle = puzzleFor(key);
     const b = builds.get(key);
@@ -119,7 +122,7 @@ function load(key) {
 function saveBench() {
   if (!isBench()) return;
   store.set('wires2-bench', {
-    parts: machine.parts.map(({ id, kind, x, y, see, pressed, item }) => ({ id, kind, x, y, see, pressed, item })),
+    parts: machine.parts.map(({ id, kind, x, y, see, pressed, item, glide }) => ({ id, kind, x, y, ...glide, see, pressed, item })),
     wires: machine.wires,
   });
 }
@@ -127,6 +130,35 @@ function saveBench() {
 const grabber = () => machine.parts.find((p) => p.id === 'grab');
 const partById = (id) => machine.parts.find((p) => p.id === id);
 const toyAtSpot = () => toys.find((t) => t.state === 'look') || null;
+
+// ---- parts let go on top of each other ---------------------------------------
+// A part let go on another one (or half on the shelf) glides to a clear
+// spot, so nothing is ever buried. While teaching, all the parts glide to
+// the spots the finger showed, so the next step is easy to see.
+function settlePart(part) {
+  const others = machine.parts.map((p) => (p.glide ? { ...p, ...p.glide } : p)).filter((p) => p.id !== part.id);
+  const avoid = puzzle ? (typeof puzzle.goal === 'function' ? SIGN : CARD) : null;
+  let to = findSpot(part, others, { left: shelfRight(), avoid });
+  if (guiding && !clear(part, others, ROOMY)) {
+    for (const st of puzzle.guide) {
+      const p = st.do === 'take' && machine.parts.find((q) => q.kind === st.kind);
+      if (p) p.glide = { ...st.to };
+    }
+    to = part.glide || to;
+  }
+  if (dist(to, part) < 1) return;
+  part.glide = to;
+  buddy.target = { x: to.x, y: to.y - KINDS[part.kind].h / 2 - 30 }; buddy.away = 0; buddyTouch = 0.8;
+  if (dist(to, part) > 30) sound.boing();
+}
+function glideParts(dt) {
+  for (const p of machine.parts) {
+    if (!p.glide || (drag && drag.part === p)) continue;
+    const e = 1 - Math.exp(-7 * dt);
+    p.x += (p.glide.x - p.x) * e; p.y += (p.glide.y - p.y) * e;
+    if (dist(p, p.glide) < 0.5) { p.x = p.glide.x; p.y = p.glide.y; delete p.glide; }
+  }
+}
 
 // ---- toys on the belt -----------------------------------------------------
 const SPEED = 260;
@@ -294,6 +326,7 @@ function update(dt) {
   time += dt; celebrate += dt; idle += dt;
   tickIn -= dt;
   if (tickIn <= 0) { tick(machine, toyAtSpot()); tickIn = 0.06; }
+  glideParts(dt);
   if (hasBelt()) moveToys(dt);
   if (hasGrabber()) moveArm(dt);
   checkLampGoals(dt);
@@ -483,6 +516,20 @@ function hitPart(p) {
   return null;
 }
 
+// Where a wire let go at p should join: the nearest socket (or plug), or
+// else, anywhere on a part counts: its nearest empty socket, or its plug.
+function wireTarget(p, want) {
+  const near = nearestPort(p, want, 60);
+  if (near) return near;
+  const part = hitPart(p);
+  if (!part) return null;
+  if (want === 'out') return KINDS[part.kind].output ? { part, slot: 0 } : null;
+  const full = (s) => machine.wires.some((w) => w.to === part.id && w.slot === s);
+  const slots = Array.from({ length: KINDS[part.kind].inputs }, (_, s) => s)
+    .sort((a, b) => full(a) - full(b) || dist(p, inputPort(part, a)) - dist(p, inputPort(part, b)));
+  return slots.length ? { part, slot: slots[0] } : null;
+}
+
 function nearestPort(p, want, max = 44) {
   let best = null, bd = max;
   for (const q of machine.parts) {
@@ -522,7 +569,12 @@ canvas.addEventListener('pointerdown', (e) => {
   idle = 0;
   // One finger at a time. A drag whose finger-up never arrived (it can get
   // lost to a system gesture) is dropped here so the board never gets stuck.
-  if (drag) { drag = null; saveBench(); }
+  if (drag) {
+    const d = drag;
+    drag = null;
+    if (d.type === 'part' && d.moved) settlePart(d.part);
+    saveBench();
+  }
   const p = toBoard(e);
   if (!demo) { buddy.target = { x: p.x, y: p.y - 60 }; buddy.away = 0; buddyTouch = 0.5; }
 
@@ -611,6 +663,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (!drag.moved && dist(p, drag.start) < 12) return;
   if (drag.part.fixed) return;
   drag.moved = true;
+  delete drag.part.glide;
   const k = KINDS[drag.part.kind];
   drag.part.x = Math.max(k.w / 2, Math.min(W - k.w / 2 - 20, p.x - drag.dx));
   drag.part.y = Math.max(k.h / 2 + 70, Math.min(600 - k.h / 2, p.y - drag.dy));
@@ -624,8 +677,8 @@ function endDrag(e) {
   if (d.type === 'wire') {
     const p = toBoard(e);
     let ok = false;
-    if (d.from) { const t = nearestPort(p, 'in', 60); if (t) ok = connect(machine, d.from, t.part.id, t.slot); }
-    else { const t = nearestPort(p, 'out', 60); if (t) ok = connect(machine, t.part.id, d.to, d.slot); }
+    if (d.from) { const t = wireTarget(p, 'in'); if (t) ok = connect(machine, d.from, t.part.id, t.slot); }
+    else { const t = wireTarget(p, 'out'); if (t) ok = connect(machine, t.part.id, d.to, d.slot); }
     const st = currentStep();
     if (ok && st && st.do === 'wire') {
       const w = machine.wires[machine.wires.length - 1];
@@ -646,7 +699,7 @@ function endDrag(e) {
     machine.wires = machine.wires.filter((w) => w.from !== d.part.id && w.to !== d.part.id);
     if (!isBench() && d.part.item) shelf.push(d.part.item);
     sound.snip();
-  }
+  } else if (!d.part.fixed) settlePart(d.part);
   saveBench();
 }
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(ev, endDrag);

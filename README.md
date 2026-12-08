@@ -26,9 +26,11 @@ symbols, and each part shows what it does with a picture.
 - **Take parts off the shelf** on the left and put them anywhere on the
   board. Nothing starts out placed. Some shelves have a spare part that isn't
   needed, so there is a choice to make. Drag a part back onto the shelf to
-  put it away.
+  put it away. A part let go on top of another glides off to a clear spot,
+  so nothing gets buried.
 - **Drag from a part's plug** (the round dot on its right) **to another
-  part's socket** (on its left) to join them with a wire. Drag a wire's end
+  part's socket** (on its left) to join them with a wire. Letting go
+  anywhere on the other part works too. Drag a wire's end
   off a socket to move it; tap a wire to cut it.
 - **Power glows orange** and sparks run along the wire, so you can see what
   the machine is "thinking". A gate's input lines turn orange when they are on.
@@ -117,6 +119,7 @@ offline after the first visit. It plays in either orientation.
   part updates from its inputs a moment ago, so power takes a visible moment
   to travel, and loops flicker instead of hanging. No drawing, so it can be
   tested on its own.
+- `src/place.js`: finds a clear spot for a part that's let go.
 - `src/puzzles.js`: the puzzles as plain data: what is on the shelf, the
   goal, and one working answer (used only by the tests).
 - `src/draw.js`: everything drawn, in board units (1000 × 750).
