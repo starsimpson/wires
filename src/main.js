@@ -10,7 +10,7 @@ import {
 import { findSpot, clear, ROOMY } from './place.js';
 import * as sound from './sound.js';
 import { makeBuddy, updateBuddy, drawBuddy, hop, cheer } from './buddy.js';
-import { makeParty, stepParty, drawParty, KINDS as PARTIES } from './party.js';
+import { makeParty, stepParty, drawParty, tapParty, KINDS as PARTIES } from './party.js';
 import { makeRoom, updateRoom, tapRoom, drawRoom } from './partyroom.js';
 
 const canvas = document.getElementById('board');
@@ -54,6 +54,7 @@ let shelf = [];          // loose parts still on the shelf (the workbench has en
 const builds = new Map(); // what's been built in each puzzle, kept while the page is open
 let toys = [], basket = [], arm = null;
 let proof = [], kept = 0;  // per toy: has the machine done the right thing with it?
+let memo = 'wait', switchAt = -9; // puzzle 10: how far along, and when a switch was last tapped
 let progress = 0, finished = false, caught = 0, lampRun = 0, blinks = 0, lampWas = false;
 let makerChosen = [];
 let time = 0, beltShift = 0, spawnIn = 0, bellIn = 0, celebrate = 0, idle = 0;
@@ -70,6 +71,7 @@ let demo = null;       // { kind, age }: the little show of a new part
 let party = null, party2 = null; // the celebration on screen
 let partyCount = store.get('wires2-party', 0);
 let topPress = null;   // while guiding, top buttons need a long press
+let benchHold = null;  // holding the workbench button: a grown-up starting over
 const buddy = makeBuddy();
 let buddyTouch = 0;
 let tuned = store.get('wires2-tuned', false); // has a matcher ever been changed by tapping?
@@ -94,7 +96,7 @@ function load(key) {
   saveBench();
   mode = key;
   toys = []; basket = []; arm = null; sparks.length = 0;
-  proof = ALL_TOYS.map(() => false); kept = 0;
+  proof = ALL_TOYS.map(() => false); kept = 0; memo = 'wait';
   progress = 0; finished = false; caught = 0; lampRun = 0; blinks = 0; lampWas = false;
   spawnIn = 0.3; celebrate = 0; idle = 0; makerChosen = [];
   party = null; party2 = null; demo = null; guiding = false;
@@ -303,15 +305,32 @@ function drop(toy) {
 // every one of the nine toys: caught each one the sign wants, and let each
 // other one go by. Each is ticked on the sign; doing the wrong thing with
 // a toy takes just its tick away again.
-// Remembering: done when the lamp stays on while three other toys go by
-// after a red one (a lamp wired straight to the red matcher goes out).
+// Remembering: the lamp is a "a red one came" light. Three stars: a red
+// toy turns it on; it stays on while two other toys go by; then the switch
+// turns it off. The lamp coming on with no red toy there, or going out by
+// itself, starts it again (a lamp wired straight to the red matcher goes
+// out as soon as the red toy has gone).
 function keptOn(toy) {
-  if (!puzzle || puzzle.goal !== 'remember' || finished || toy.color === 'red') return;
+  if (!puzzle || puzzle.goal !== 'remember' || finished || toy.color === 'red' || memo !== 'lit') return;
   const lit = machine.parts.some((p) => p.kind === 'lamp' && p.out);
-  kept = lit ? kept + 1 : 0;
-  progress = Math.min(1, kept / 3);
-  if (lit) sound.click();
-  if (kept >= 3) win();
+  if (!lit) return;
+  kept++; sound.click();
+  if (kept >= 2) { memo = 'held'; progress = 2 / 3; starAt(1); }
+}
+function rememberLamp(on) {
+  if (on && !lampWas) {
+    const spot = toyAtSpot();
+    if (memo === 'wait' && spot && spot.color === 'red') { memo = 'lit'; kept = 0; progress = 1 / 3; starAt(0); }
+    else { memo = 'wait'; progress = 0; }
+  } else if (!on && lampWas) {
+    if (memo === 'held' && time - switchAt < 0.6) win();
+    else { memo = 'wait'; progress = 0; }
+  }
+}
+// a burst on the goal card's star that just filled
+function starAt(i) {
+  burst(CARD.x + CARD.w / 2 + (i - 1) * 34, CARD.y + CARD.h + 22, 10, ['#ffc93c', '#ffffff']);
+  sound.ding();
 }
 
 function judge(toy, caughtIt) {
@@ -343,7 +362,7 @@ function win() {
   // the last puzzle done: everything at once, and the party room opens
   finale = !wasAll && allDone();
   if (finale) {
-    party = makeParty('balloons', W, H); party2 = makeParty('confetti', W, H);
+    party = makeParty('bubbles', W, H); party2 = makeParty('confetti', W, H);
     sound.fanfare(); cheer(buddy, 6);
   } else {
     party = makeParty(PARTIES[partyCount % PARTIES.length], W, H);
@@ -385,6 +404,7 @@ function update(dt) {
     buddy.target = { x: 640 + Math.sin(time * 0.8) * 30, y: 430 }; buddy.away = 0;
     if (buddy.hop === 0 && Math.random() < dt * 0.8) hop(buddy);
   }
+  if (benchHold && time - benchHold.at > HOLD) startOver();
   if (topPress && time - topPress.at > 0.8) { const k = topPress.key; topPress = null; load(k); sound.click(); }
   updateGuide();
   moveBuddy(dt);
@@ -409,6 +429,7 @@ function checkLampGoals(dt) {
     progress = Math.min(1, blinks / 3);
     if (blinks >= 3) win();
   }
+  if (puzzle.goal === 'remember') rememberLamp(on);
 
   lampWas = on;
 }
@@ -534,7 +555,7 @@ function hint() {
   // the first time a matcher that can be changed is out, show tapping it
   const tun = !tuned && machine.parts.find((p) => p.kind === 'eye' && p.item && p.item.tunable);
   if (tun && idle > 2) return { a: tun, b: tun };
-  if (typeof mode !== 'number' || !['lamp', 'blink', 'all', 'red'].includes(puzzle.id) || finished || idle < 4) return null;
+  if (typeof mode !== 'number' || !['lamp', 'blink', 'all', 'red', 'onestar'].includes(puzzle.id) || finished || idle < 4) return null;
   const cells = shelfCells(shelfSlots(shelf)).filter((c) => c.count);
   if (cells.length) return { a: cells[0], b: { x: 380, y: 360 } };
   const sol = puzzle.solution;
@@ -635,6 +656,7 @@ canvas.addEventListener('pointerdown', (e) => {
 
   for (const b of topButtons(PUZZLES.length, custom.length)) {
     if (dist(p, b) < b.r + 8) {
+      if (b.key === 'bench') benchHold = { at: time };
       if (b.key === mode) return;
       if (b.key === 'party' && !allDone()) { sound.boing(); hop(buddy); return; } // still wrapped
       if (guiding) topPress = { key: b.key, at: time }; // a long press, so the lesson isn't lost by accident
@@ -646,16 +668,18 @@ canvas.addEventListener('pointerdown', (e) => {
   if (unlock) return; // a moment, while the new tool comes out
   if (isMaker()) { makerTap(p); return; }
   if (isRoom()) {
-    const hit = tapRoom(room, p, time);
-    if (hit === 'balloon') sound.pop();
+    const hit = tapRoom(room, p);
+    if (hit === 'bubble') sound.pop();
     else if (typeof hit === 'number') sound.note(hit);
     else if (hit === 'trophy') { sound.yay(); cheer(buddy, 2); }
     return;
   }
   if (finished && party && party.age > 1 && dist(p, NEXT) < NEXT.r + 10) { load(nextKey()); sound.click(); return; }
+  if (finished && party && tapParty(party, p)) { sound.pop(); return; }
   if (finished && party && party.age < 1) return;
-  // tap the buddy to see the show of this puzzle's new part again
-  if (!drag && dist(p, buddy) < 36 && puzzle && puzzle.teach) { demo = newDemo(puzzle.teach); return; }
+  // tap the buddy to see the show of this puzzle's new part again (not
+  // while it's showing a step: it sits right by what to touch)
+  if (!drag && dist(p, buddy) < 36 && puzzle && puzzle.teach && !currentStep()) { demo = newDemo(puzzle.teach); return; }
   const st = currentStep();
   if (st && !stepAllows(st, p)) {
     // not that: the buddy keeps showing, rather than going to look
@@ -754,7 +778,7 @@ function endDrag(e) {
     }
     if (ok) sound.snap();
   } else if (!d.moved) {
-    if (d.part.kind === 'switch') { d.part.pressed = !d.part.pressed; sound.click(); hop(buddy); }
+    if (d.part.kind === 'switch') { d.part.pressed = !d.part.pressed; switchAt = time; sound.click(); hop(buddy); }
     else if (d.part.kind === 'eye' && d.part.item && d.part.item.tunable) {
       const i = EYE_CYCLE.findIndex((s) => JSON.stringify(s) === JSON.stringify(d.part.see || {}));
       d.part.see = { ...EYE_CYCLE[(i + 1) % EYE_CYCLE.length] };
@@ -771,6 +795,20 @@ function endDrag(e) {
   saveBench();
 }
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(ev, endDrag);
+for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => { benchHold = null; });
+
+// Starting over, for grown-ups: hold the workbench button for a few
+// seconds, then say yes in the box that comes up (it has words, on
+// purpose). Stars, lessons and tools met are cleared; puzzles made in the
+// maker and the workbench are kept.
+const HOLD = 3;
+function startOver() {
+  benchHold = null;
+  if (!window.confirm('Start Wires over from puzzle 1?\n\nAll stars, lessons and unlocked tools are cleared. Puzzles made in the puzzle maker and the workbench are kept.')) return;
+  const keep = ['wires2-custom', 'wires2-bench'];
+  for (const k of Object.keys(localStorage)) if (k.startsWith('wires2-') && !keep.includes(k)) localStorage.removeItem(k);
+  location.reload();
+}
 for (const ev of ['gesturestart', 'contextmenu', 'touchmove']) {
   document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 }
@@ -830,6 +868,13 @@ function draw() {
     }
   }
   drawTop(ctx, mode, done, custom.length, time);
+  if (benchHold && time - benchHold.at > 0.6) {
+    // a ring fills round the workbench button while it's held
+    const b = topButtons(PUZZLES.length, custom.length).find((x) => x.key === 'bench');
+    const k = Math.min(1, (time - benchHold.at - 0.6) / (HOLD - 0.6));
+    ctx.save(); ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.strokeStyle = '#3a3f63';
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 7, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke(); ctx.restore();
+  }
   const st = currentStep(), pts = st && stepPoints(st);
   if (pts && !drag) {
     // (one hole for a tap: two in the same place would cancel out)
@@ -907,6 +952,7 @@ window.wires = {
   get progress() { return progress; }, get proof() { return proof; }, load,
   // run the game forward by `secs` without waiting for the screen
   advance(secs) { for (let i = 0; i < secs * 60; i++) update(1 / 60); draw(); },
+  get memo() { return memo; }, startOver,
   get guiding() { return guiding; }, get demo() { return demo; }, get unlock() { return unlock; }, get step() { return currentStep(); }, buddy,
 };
 

@@ -64,18 +64,18 @@ symbols, and each part shows what it does with a picture.
   Doing the wrong thing with a toy just takes its tick away. For the lamp
   puzzles, a card at the top right shows a little moving picture of what
   should happen.
-- **Finishing** brings balloons, confetti or a rainbow (they take turns),
-  then a green arrow to the next puzzle not yet done.
+- **Finishing** brings bubbles (tap to pop them), confetti or a rainbow
+  (they take turns), then a green arrow to the next puzzle not yet done.
 - **The party room** (the wrapped present, top right) stays wrapped and
   greyed out until every puzzle is done. Finishing the last one sets off
   everything at once and opens it, for good: a gold trophy with all the
-  stars, the buddy in a crown, balloons to pop, and the nine toys bouncing
+  stars, the buddy in a crown, bubbles to pop, and the nine toys bouncing
   along the floor, each playing a note when tapped. The buddy keeps its
   crown everywhere after that.
 - **A hand shows how** on the first puzzles if nothing happens for a few
   seconds.
 - **Nothing can go wrong.** A toy caught by mistake just hops back out onto
-  the belt. All ten puzzles can be picked at any time from the numbers along
+  the belt. All eleven puzzles can be picked at any time from the numbers along
   the top; finished ones show a star.
 - **Make a puzzle** (the pencil, top right): it shows the basket's sign,
   big. Tap the toys the basket should want, then the green tick (a finger
@@ -86,13 +86,19 @@ symbols, and each part shows what it does with a picture.
   like, and no goal. What's built there is kept for next time.
 - Toys only stop in front of the matchers when something on the board could
   act on them; otherwise they roll straight by.
+- **Starting over** (for grown-ups): hold the toolbox button for three
+  seconds (a ring fills round it), then say OK in the box that comes up.
+  Stars, lessons and unlocked tools are cleared; puzzles made in the maker
+  and the workbench are kept.
 
 The puzzles: light a lamp; make the lamp blink (a clock); catch everything;
-catch red; catch stars (one matcher of two is the right one); catch
-everything NOT blue (with YES on the shelf too); red AND ball; yellow OR
-star; red AND NOT star; keep the lamp on after a red toy has gone by, while
-other toys pass (a flip-flop remembers; a matcher wired straight to the
-lamp lets it go out).
+catch red; catch stars (one shape matcher on its own); catch stars again
+(one matcher of two is the right one); catch everything NOT blue (with YES
+on the shelf too); red AND ball; yellow OR star; red AND NOT star; a "a red
+one came" lamp: a red toy turns it on, it stays on while other toys pass,
+and the switch turns it off (a flip-flop, with the switch on its OFF input;
+a matcher wired straight to the lamp lets it go out, and the star it got
+goes again).
 
 ## Running it
 

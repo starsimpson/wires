@@ -480,17 +480,26 @@ export function drawGoalCard(ctx, puzzle, progress, t) {
     ctx.globalAlpha = 1;
   } else {
     // remember: a red toy goes by under a red matcher and the lamp lights;
-    // then other toys go by, and the lamp stays lit
-    const cyc = t % 9, row = [{ color: 'red', shape: 'ball' }, { color: 'blue', shape: 'star' }, { color: 'yellow', shape: 'block' }];
-    const x0 = -330 + cyc * 120;
-    lamp.out = x0 > -90 && cyc < 8.6;
-    const sees = Math.abs(x0 + 90) < 50;
-    ctx.fillStyle = '#4a4f57'; ctx.fillRect(-260, 125, 520, 22);
-    drawPart(ctx, { kind: 'eye', x: -90, y: -40, see: { color: 'red' }, out: sees }, [], t);
+    // other toys go by and it stays lit; then a finger taps the switch and
+    // it goes out
+    // (smaller, to fit; the switch sits under the lamp, not in a row
+    // with it, so it doesn't look wired straight to it)
+    ctx.scale(0.8, 0.8);
+    const cyc = t % 10, row = [{ color: 'red', shape: 'ball' }, { color: 'blue', shape: 'star' }, { color: 'yellow', shape: 'block' }];
+    const x0 = -400 + cyc * 130, EX = -190, TAP = 6.5;
+    lamp.x = 200; lamp.y = -110;
+    lamp.out = x0 > EX && cyc < TAP;
+    const sees = Math.abs(x0 - EX) < 50;
+    ctx.fillStyle = '#4a4f57'; ctx.fillRect(-330, 140, 660, 24);
+    drawPart(ctx, { kind: 'eye', x: EX, y: -80, see: { color: 'red' }, out: sees }, [], t);
+    const sw = { kind: 'switch', x: 200, y: 25, pressed: cyc >= TAP, out: cyc >= TAP };
+    drawPart(ctx, sw, [], t);
     row.forEach((toy, i) => {
-      const tx = x0 - i * 170;
-      if (tx > -280 && tx < 280) drawToy(ctx, toy, tx, 100, 26);
+      const tx = x0 - i * 190;
+      if (tx > -350 && tx < 350) drawToy(ctx, toy, tx, 112, 28);
     });
+    if (cyc > TAP - 1 && cyc < TAP + 0.6) drawHand(ctx, sw, sw, cyc - (TAP - 1));
+    if (cyc >= TAP && cyc < TAP + 0.6) drawRipple(ctx, sw, (cyc - TAP) / 0.6);
   }
   drawPart(ctx, lamp, [lamp.out], t);
   ctx.restore();
@@ -522,13 +531,17 @@ export function drawSpotlight(ctx, holes, alpha = 1) {
 export const DEMO = { x: 200, y: 140, w: 600, h: 360 };
 export const DEMO_DONE = { x: 250, y: 130, r: 38 };
 const DEMO_TOYS = [{ color: 'red', shape: 'ball' }, { color: 'blue', shape: 'star' }, { color: 'red', shape: 'block' }, { color: 'yellow', shape: 'ball' }];
+const SHAPE_TOYS = [{ color: 'yellow', shape: 'ball' }, { color: 'blue', shape: 'star' }, { color: 'red', shape: 'block' }, { color: 'yellow', shape: 'star' }];
 
 export function demoLayout(kind, st, t) {
   const sw = (i, x, y) => ({ kind: 'switch', x, y, pressed: !!st.sw[i], out: !!st.sw[i], tap: i });
   const lamp = (x, y, on) => ({ kind: 'lamp', x, y, out: on });
-  if (kind === 'eye') {
-    const toy = DEMO_TOYS[st.toy % DEMO_TOYS.length];
-    const eye = { kind: 'eye', x: -30, y: -50, see: { color: 'red' }, out: toy.color === 'red', toy };
+  if (kind === 'eye' || kind === 'shape') {
+    // a colour matcher looking for red, or a shape matcher looking for stars
+    const shape = kind === 'shape', list = shape ? SHAPE_TOYS : DEMO_TOYS;
+    const toy = list[st.toy % list.length];
+    const see = shape ? { shape: 'star' } : { color: 'red' };
+    const eye = { kind: 'eye', x: -30, y: -50, see, out: shape ? toy.shape === 'star' : toy.color === 'red', toy };
     return { parts: [eye, lamp(170, -50, eye.out)], wires: [[0, 1, 0]], toy, toyAt: { x: -170, y: 90 }, sight: eye };
   }
   if (kind === 'clock') {

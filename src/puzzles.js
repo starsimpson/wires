@@ -7,7 +7,8 @@
 //   a function (toy) => true for the toys to catch: catch three of them
 //   'lamp':     light the lamp
 //   'blink':    make the lamp blink on and off by itself
-//   'remember': keep the lamp lit after a red toy has gone by
+//   'remember': a "red one came" lamp: a red toy turns it on, it stays on
+//               while other toys go by, and the switch turns it off
 // belt / grabber say whether the toy belt and the grabber are there.
 // teach: a kind of part that is new here; a little show of what it does
 //   comes up the first time the puzzle is opened.
@@ -66,6 +67,18 @@ export const PUZZLES = [
     solution: { parts: [{ id: 'e', ...eye(red) }], wires: [{ from: 'e', to: 'grab' }] },
   },
   {
+    // one shape matcher on its own, before choosing between two
+    id: 'onestar',
+    goal: (t) => t.shape === 'star', belt: true, grabber: true,
+    shelf: [eye(star)],
+    teach: 'shape',
+    guide: [
+      { do: 'take', kind: 'eye', to: { x: 400, y: 330 } },
+      { do: 'wire', from: 'eye', to: 'grabber' },
+    ],
+    solution: { parts: [{ id: 'e', ...eye(star) }], wires: [{ from: 'e', to: 'grab' }] },
+  },
+  {
     id: 'star',
     goal: (t) => t.shape === 'star', belt: true, grabber: true,
     shelf: [eye(ball), eye(star)],
@@ -108,10 +121,10 @@ export const PUZZLES = [
   {
     id: 'remember',
     goal: 'remember', belt: true,
-    shelf: [eye(red), { kind: 'flipflop' }, { kind: 'lamp' }], teach: 'flipflop',
+    shelf: [eye(red), { kind: 'flipflop' }, { kind: 'switch' }, { kind: 'lamp' }], teach: 'flipflop',
     solution: {
-      parts: [{ id: 'e', ...eye(red) }, { id: 'f', kind: 'flipflop' }, { id: 'l', kind: 'lamp' }],
-      wires: [{ from: 'e', to: 'f', slot: 0 }, { from: 'f', to: 'l' }],
+      parts: [{ id: 'e', ...eye(red) }, { id: 'f', kind: 'flipflop' }, { id: 's', kind: 'switch' }, { id: 'l', kind: 'lamp' }],
+      wires: [{ from: 'e', to: 'f', slot: 0 }, { from: 's', to: 'f', slot: 1 }, { from: 'f', to: 'l' }],
     },
   },
 ];

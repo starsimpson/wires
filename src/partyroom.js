@@ -1,8 +1,9 @@
 // The party room: opened by finishing every puzzle, and open from then on.
-// A trophy with all the stars on it, balloons to pop, and the nine toys
+// A trophy with all the stars on it, bubbles to pop, and the nine toys
 // bouncing along the floor; each toy plays a note when tapped.
 
 import { ALL_TOYS } from './circuit.js';
+import { newBubble, riseBubbles, tapBubbles, drawBubbles } from './party.js';
 
 const COLORS = ['#e63946', '#3a86ff', '#ffc93c', '#57b65d', '#b07cf0', '#ff8fab'];
 export const TROPHY = { x: 500, y: 330 };
@@ -10,17 +11,17 @@ const toyX = (i) => 140 + i * 90;
 const TOY_Y = 660;
 
 export function makeRoom() {
-  return { balloons: [], bits: [], next: 0, jumps: ALL_TOYS.map(() => 0), shine: 0 };
+  return { bubbles: [], pops: [], bits: [], next: 0, jumps: ALL_TOYS.map(() => 0), shine: 0 };
 }
 
 export function updateRoom(room, dt, W, H) {
   room.next -= dt;
   if (room.next <= 0) {
     room.next = 0.7 + Math.random() * 0.6;
-    room.balloons.push({ x: 160 + Math.random() * (W - 220), y: H + 60, sp: 70 + Math.random() * 50, r: 30 + Math.random() * 12, c: COLORS[Math.floor(Math.random() * COLORS.length)], sway: Math.random() * 6 });
+    room.bubbles.push(newBubble(160 + Math.random() * (W - 220), H + 60, 70 + Math.random() * 50));
   }
-  for (const b of room.balloons) b.y -= b.sp * dt;
-  room.balloons = room.balloons.filter((b) => b.y > -120);
+  room.t = (room.t || 0) + dt;
+  riseBubbles(room.bubbles, room.pops, dt, room.t);
   for (const p of room.bits) { p.age += dt; p.vy += 600 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.a += p.spin * dt; }
   room.bits = room.bits.filter((p) => p.age < p.life);
   room.jumps = room.jumps.map((j) => Math.max(0, j - dt));
@@ -34,16 +35,9 @@ function burst(room, x, y, n) {
   }
 }
 
-// What a tap hit: 'balloon', a toy's number, 'trophy', or null.
-export function tapRoom(room, p, t) {
-  for (let i = room.balloons.length - 1; i >= 0; i--) {
-    const b = room.balloons[i], x = b.x + Math.sin(t * 2 + b.sway) * 14;
-    if (Math.hypot(p.x - x, p.y - b.y) < b.r * 1.3) {
-      room.balloons.splice(i, 1);
-      burst(room, x, b.y, 18);
-      return 'balloon';
-    }
-  }
+// What a tap hit: 'bubble', a toy's number, 'trophy', or null.
+export function tapRoom(room, p) {
+  if (tapBubbles(room.bubbles, room.pops, p, room.t || 0)) return 'bubble';
   for (let i = 0; i < ALL_TOYS.length; i++) {
     if (Math.hypot(p.x - toyX(i), p.y - (TOY_Y - 30)) < 48) { room.jumps[i] = 0.6; return i; }
   }
@@ -87,8 +81,11 @@ export function drawRoom(ctx, room, t, stars, draw) {
   ctx.fillRect(x - 16, y + 18, 32, 50);
   ctx.beginPath(); ctx.moveTo(x - 110, y + 120); ctx.lineTo(x - 80, y + 64); ctx.lineTo(x + 80, y + 64); ctx.lineTo(x + 110, y + 120); ctx.closePath(); ctx.fill();
   starPath(ctx, x, y - 55, 40); ctx.fillStyle = '#fff3b0'; ctx.fill();
+  // in two rows, the top one fuller
+  const top = Math.ceil(stars / 2);
   for (let i = 0; i < stars; i++) {
-    const sx = x - 80 + (i % 5) * 40, sy = i < 5 ? y + 84 : y + 106;
+    const row = i < top ? 0 : 1, n = row ? stars - top : top, col = row ? i - top : i;
+    const sx = x + (col - (n - 1) / 2) * 34, sy = y + 84 + row * 22;
     starPath(ctx, sx, sy, 10); ctx.fillStyle = '#ffffff'; ctx.fill();
   }
 
@@ -99,16 +96,7 @@ export function drawRoom(ctx, room, t, stars, draw) {
     drawToy(ctx, toy, toyX(i), TOY_Y - 30 - beat - jump, 30);
   });
 
-  for (const b of room.balloons) {
-    const bx = b.x + Math.sin(t * 2 + b.sway) * 14;
-    ctx.strokeStyle = 'rgba(60,60,80,0.5)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(bx, b.y + b.r * 1.2); ctx.quadraticCurveTo(bx + 10, b.y + b.r * 2, bx, b.y + b.r * 2.8); ctx.stroke();
-    ctx.fillStyle = b.c;
-    ctx.beginPath(); ctx.ellipse(bx, b.y, b.r, b.r * 1.2, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(bx, b.y + b.r * 1.15); ctx.lineTo(bx - 7, b.y + b.r * 1.32); ctx.lineTo(bx + 7, b.y + b.r * 1.32); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.beginPath(); ctx.ellipse(bx - b.r * 0.35, b.y - b.r * 0.45, b.r * 0.18, b.r * 0.3, -0.5, 0, Math.PI * 2); ctx.fill();
-  }
+  drawBubbles(ctx, room.bubbles, room.pops, room.t || 0);
   for (const p of room.bits) {
     ctx.save(); ctx.globalAlpha = Math.max(0, 1 - p.age / p.life);
     ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.fillStyle = p.c; ctx.fillRect(-7, -4, 14, 8);

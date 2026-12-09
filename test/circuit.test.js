@@ -100,6 +100,10 @@ PUZZLES.forEach((pz, i) => {
     } else if (pz.goal === 'remember') {
       const red = { color: 'red', shape: 'ball' }, blue = { color: 'blue', shape: 'star' };
       assert.ok(stream(m, [blue, red, blue, blue], 20).longestSecs > 5);
+      // and the switch turns it off again
+      m.parts.find((p) => p.kind === 'switch').pressed = true;
+      settle(m, blue);
+      assert.equal(m.parts.find((p) => p.kind === 'lamp').out, false);
       // wiring the eye straight to the lamp is not enough: it goes out
       const plain = makeMachine([{ id: 'e', kind: 'eye', see: { color: 'red' } }, { id: 'l', kind: 'lamp' }], [{ from: 'e', to: 'l' }]);
       assert.ok(stream(plain, [red, red, blue, red], 20).longestSecs < 5);
