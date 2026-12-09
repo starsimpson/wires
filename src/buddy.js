@@ -10,6 +10,7 @@ export function makeBuddy() {
     x: HOME.x, y: HOME.y, vx: 0, vy: 0,
     target: { ...HOME }, look: null,
     hop: 0,        // counts down while hopping
+    hopLen: 0.45, hopUp: 26, // how long and how high this hop is
     cheer: 0,      // counts down while cheering, arms up
     carry: false,  // arms down, holding something
     away: 0,       // seconds since the finger let go
@@ -17,7 +18,10 @@ export function makeBuddy() {
   };
 }
 
-export function hop(b, big = false) { b.hop = big ? 0.7 : 0.45; }
+export function hop(b, big = false, up = 26) {
+  if (b.hop > 0) return; // finish this one first, so it never jumps mid-air
+  b.hop = b.hopLen = big ? 0.7 : 0.45; b.hopUp = up;
+}
 export function cheer(b, secs = 2.5) { b.cheer = secs; hop(b, true); }
 
 // Move toward the target smoothly, slowing as it arrives, never springing
@@ -41,7 +45,7 @@ export function updateBuddy(b, dt, how) {
 }
 
 export function drawBuddy(ctx, b, t, opts = {}) {
-  const hopH = b.hop > 0 ? Math.sin((b.hop / (b.hop > 0.45 ? 0.7 : 0.45)) * Math.PI) * 26 : 0;
+  const hopH = b.hop > 0 ? Math.sin((b.hop / b.hopLen) * Math.PI) * b.hopUp : 0;
   const bob = Math.sin(t * 3) * 2;
   const x = b.x, y = b.y - hopH + bob;
   const speed = Math.hypot(b.vx, b.vy);
@@ -58,7 +62,7 @@ export function drawBuddy(ctx, b, t, opts = {}) {
   // shadow on the ground when at home
   if (Math.abs(b.y - HOME.y) < 20) {
     ctx.fillStyle = 'rgba(0,0,0,0.15)';
-    ctx.beginPath(); ctx.ellipse(b.x, HOME.y + 30, 22 - hopH * 0.3, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(b.x, HOME.y + 30, Math.max(6, 22 - hopH * 0.3), 6, 0, 0, Math.PI * 2); ctx.fill();
   }
 
   // legs

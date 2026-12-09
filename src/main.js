@@ -4,7 +4,7 @@ import { PUZZLES, GRABBER, ALL_PARTS, MAKER_SHELF, EYE_CYCLE, sameItem, shelfSlo
 import {
   W, H, BELT_Y, SPOT_X, BASKET, SHELF, drawWorkshop, drawBasket, drawWire, wirePoints, bezier, drawPart,
   drawSight, drawArm, drawGoalCard, drawTop, topButtons, drawToy, starPath, drawShelf, shelfCells, drawHand,
-  MAKER, makerCells, drawMaker, drawSpotlight, drawDemo, DEMO, DEMO_DONE, demoLayout, signCell, SIGN, CARD,
+  MAKER, makerCells, drawMaker, drawSpotlight, drawDemo, DEMO, DEMO_DONE, demoLayout, signCell, SIGN, CARD, drawRipple,
 } from './draw.js';
 import { findSpot, clear, ROOMY } from './place.js';
 import * as sound from './sound.js';
@@ -327,7 +327,8 @@ function update(dt) {
   tickIn -= dt;
   if (tickIn <= 0) { tick(machine, toyAtSpot()); tickIn = 0.06; }
   glideParts(dt);
-  if (hasBelt()) moveToys(dt);
+  // while a step is being shown, nothing else moves to draw the eye
+  if (hasBelt() && !(guiding && (demo || currentStep()))) moveToys(dt);
   if (hasGrabber()) moveArm(dt);
   checkLampGoals(dt);
   if (demo) {
@@ -415,7 +416,7 @@ function stepPoints(st) {
 function stepAllows(st, p) {
   const pts = stepPoints(st);
   if (!pts) return true;
-  return dist(p, pts.a) < (st.do === 'take' ? 70 : 60);
+  return dist(p, pts.a) < { take: 70, wire: 60, tap: 80 }[st.do];
 }
 
 // ---- trying out a new part ---------------------------------------------------------
@@ -437,10 +438,21 @@ function demoTap(p) {
   }
 }
 
+// ---- showing a tap: the buddy jumps on the button, again and again ----------
+let jumpIn = 0, jumping = false, landed = Infinity; // landed: seconds since it last came down on the button
+function showTap(dt, sw) {
+  landed += dt;
+  if (!sw) { jumping = false; landed = Infinity; jumpIn = 0.2; return; }
+  if (jumping && buddy.hop === 0) { jumping = false; landed = 0; jumpIn = 0.5; }
+  if (jumping || buddy.hop > 0 || dist(buddy, buddy.target) > 6) return;
+  jumpIn -= dt;
+  if (jumpIn <= 0) { hop(buddy, true, 60); jumping = true; }
+}
+
 // ---- the buddy ----------------------------------------------------------------
 function moveBuddy(dt) {
   const spot = toyAtSpot();
-  let follow = drag ? 'finger' : null;
+  let follow = drag ? 'finger' : null, tapping = null;
   if (drag && drag.type === 'part') {
     buddy.target = { x: drag.part.x, y: drag.part.y - KINDS[drag.part.kind].h / 2 - 30 };
     buddy.carry = true;
@@ -455,6 +467,7 @@ function moveBuddy(dt) {
       // starts over, glide back rather than jump
       const h = handAt(pts.a, pts.b, idle - 0.6);
       buddy.target = { x: h.x, y: h.y - (st.do === 'take' ? 95 : 50) };
+      if (st.do === 'tap') { tapping = pts.a; buddy.target.y = pts.a.y - 56; } // standing on the button
       buddy.away = 0; follow = 'chase';
     }
   }
@@ -462,6 +475,7 @@ function moveBuddy(dt) {
   // just after a tap it hurries over, then it can wander home in a while
   buddyTouch = Math.max(0, buddyTouch - dt);
   updateBuddy(buddy, dt, follow || (buddyTouch > 0 ? 'chase' : null));
+  showTap(dt, tapping);
 }
 function handAt(a, b, t) {
   const p = Math.min(1, (t % 2.4) / 1.6), e = p * p * (3 - 2 * p);
@@ -566,6 +580,7 @@ function nextKey() {
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   sound.wake();
+  const before = { idle, target: buddy.target };
   idle = 0;
   // One finger at a time. A drag whose finger-up never arrived (it can get
   // lost to a system gesture) is dropped here so the board never gets stuck.
@@ -601,7 +616,17 @@ canvas.addEventListener('pointerdown', (e) => {
   // tap the buddy to see the show of this puzzle's new part again
   if (!drag && dist(p, buddy) < 36 && puzzle && puzzle.teach) { demo = newDemo(puzzle.teach); return; }
   const st = currentStep();
-  if (st && !stepAllows(st, p)) { hop(buddy); return; }
+  if (st && !stepAllows(st, p)) {
+    // not that: the buddy keeps showing, rather than going to look
+    idle = before.idle; buddy.target = before.target;
+    hop(buddy);
+    return;
+  }
+  if (st && st.do === 'tap') {
+    // anywhere on the switch counts, however wobbly the tap
+    kindOnBoard('switch').pressed = true; sound.click(); hop(buddy);
+    return;
+  }
 
   if (p.x < shelfRight() && p.y > SHELF.y && p.y < SHELF.y + SHELF.h) {
     const cells = shelfCells(shelfSlots(shelf));
@@ -729,7 +754,7 @@ function draw() {
     drawRoom(ctx, room, time, done.filter(Boolean).length, { drawToy, starPath });
   } else {
     drawShelf(ctx, shelfSlots(shelf), time, isBench());
-    if (puzzle && !catching) drawGoalCard(ctx, puzzle, progress, time);
+    if (puzzle && !catching) drawGoalCard(ctx, puzzle, progress, currentStep() ? 0 : time);
   }
 
   const spotToy = toyAtSpot();
@@ -743,7 +768,7 @@ function draw() {
     const b = drag.from ? drag.at : inputPort(partById(drag.to), drag.slot);
     drawWire(ctx, a, b, drag.from ? partById(drag.from).out : false, time);
   }
-  for (const p of machine.parts) drawPart(ctx, p, inputsOf(p, machine), time, { lift: drag && drag.part === p, toy: spotToy });
+  for (const p of machine.parts) drawPart(ctx, p, inputsOf(p, machine), time, { lift: drag && drag.part === p, toy: spotToy, dip: p.kind === 'switch' ? Math.max(0, 1 - landed / 0.3) : 0 });
 
   if (hasBelt()) for (const t of toys) if (t.state !== 'held') drawToy(ctx, t, t.x, t.y);
   const g = grabber();
@@ -756,7 +781,10 @@ function draw() {
   drawTop(ctx, mode, done, custom.length, time);
   const st = currentStep(), pts = st && stepPoints(st);
   if (pts && !drag) {
-    drawSpotlight(ctx, [{ ...pts.a, r: st.do === 'take' ? 70 : 64 }, { ...pts.b, r: st.do === 'take' ? 110 : 64 }], Math.min(1, idle * 2));
+    // (one hole for a tap: two in the same place would cancel out)
+    const holes = st.do === 'tap' ? [{ x: pts.a.x, y: pts.a.y, r: 100 }]
+      : [{ ...pts.a, r: st.do === 'take' ? 70 : 64 }, { ...pts.b, r: st.do === 'take' ? 110 : 64 }];
+    drawSpotlight(ctx, holes, Math.min(1, idle * 2));
     if (idle > 0.6) {
       const h = handAt(pts.a, pts.b, idle - 0.6);
       if (st.do === 'take') {
@@ -768,7 +796,8 @@ function draw() {
       } else if (st.do === 'wire') {
         ctx.save(); ctx.globalAlpha = 0.6; drawWire(ctx, pts.a, h, false, time); ctx.restore();
       }
-      drawHand(ctx, pts.a, pts.b, idle - 0.6);
+      if (st.do !== 'tap') drawHand(ctx, pts.a, pts.b, idle - 0.6);
+      else if (landed < 0.6) drawRipple(ctx, pts.a, landed / 0.6);
     }
   }
   const h = hint();

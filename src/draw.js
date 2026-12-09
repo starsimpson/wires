@@ -238,7 +238,8 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
         g.addColorStop(0, 'rgba(255,230,120,0.9)'); g.addColorStop(1, 'rgba(255,230,120,0)');
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 50, 0, Math.PI * 2); ctx.fill();
       }
-      ctx.beginPath(); ctx.arc(x, y + (part.pressed ? 2 : 0), 30, 0, Math.PI * 2);
+      const dip = opts.dip || 0; // pushed in a little, as the buddy lands on it
+      ctx.beginPath(); ctx.arc(x, y + (part.pressed ? 2 : 0) + dip * 5, 30 - dip * 4, 0, Math.PI * 2);
       ctx.fillStyle = part.pressed ? '#ffe066' : '#aab3bf';
       ctx.fill();
       ctx.lineWidth = 6; ctx.strokeStyle = part.pressed ? '#f4a300' : '#3f4653'; ctx.stroke();
@@ -703,6 +704,15 @@ export function drawShelf(ctx, slots, t, unlimited) {
     }
   }
   return cells;
+}
+
+// Rings spreading from a button the buddy has just landed on. age: 0 to 1.
+export function drawRipple(ctx, p, age) {
+  ctx.save();
+  ctx.lineWidth = 7 * (1 - age);
+  ctx.strokeStyle = `rgba(255,159,28,${1 - age})`;
+  for (const r of [34, 20]) { ctx.beginPath(); ctx.arc(p.x, p.y, r + age * 40, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.restore();
 }
 
 // The see-through hand that shows what to do: it moves from a to b.

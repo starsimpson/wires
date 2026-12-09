@@ -15,7 +15,8 @@ symbols, and each part shows what it does with a picture.
   puzzle is done. Tap it to see the show of the puzzle's new part again.
 - **The first three puzzles teach themselves** the first time: everything
   goes dim except the next thing to do, and a finger (with the buddy riding
-  along) shows it. Only that move works until it's done. While this is
+  along) shows it. For a tap, the buddy jumps on the button. Everything
+  else keeps still, and only that move works until it's done. While this is
   showing, the buttons along the top need a long press, so a stray tap
   doesn't lose the lesson.
 - **New parts get a try-it card** the first time they turn up: switches
