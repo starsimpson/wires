@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeMachine, settle, tick, connect, ALL_TOYS, CLOCK_TICKS, DELAY_TICKS } from '../src/circuit.js';
-import { PUZZLES, GRABBER, sameItem, MAKER_SHELF } from '../src/puzzles.js';
+import { PUZZLES, GRABBER, sameItem, MAKER_SHELF, LOCKABLE, toolKey } from '../src/puzzles.js';
 
 function gate(kind, a, b) {
   const m = makeMachine(
@@ -141,4 +141,9 @@ test('every puzzle the maker can make can be built from its shelf', () => {
       assert.equal(m.parts.find((p) => p.id === 'grab').out, want[i], `mask ${mask} toy ${i}`);
     });
   }
+});
+
+test('every locked tool is brought by some puzzle, in order', () => {
+  const firsts = LOCKABLE.map((t) => PUZZLES.findIndex((p) => p.shelf.some((i) => toolKey(i) === toolKey(t))));
+  assert.ok(firsts.every((f, i) => f > 0 && (i === 0 || f >= firsts[i - 1])), firsts.join());
 });

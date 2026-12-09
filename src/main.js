@@ -1,10 +1,11 @@
 // Wires: build machines from loose parts to sort toys.
 import { KINDS, inputPort, outputPort, tick, connect, inputsOf, makeMachine, ALL_TOYS } from './circuit.js';
-import { PUZZLES, GRABBER, ALL_PARTS, MAKER_SHELF, EYE_CYCLE, sameItem, shelfSlots, shelfSee } from './puzzles.js';
+import { PUZZLES, GRABBER, ALL_PARTS, MAKER_SHELF, EYE_CYCLE, sameItem, shelfSlots, shelfSee, LOCKABLE, toolKey } from './puzzles.js';
 import {
   W, H, BELT_Y, SPOT_X, BASKET, SHELF, drawWorkshop, drawBasket, drawWire, wirePoints, bezier, drawPart,
   drawSight, drawArm, drawGoalCard, drawTop, topButtons, drawToy, starPath, drawShelf, shelfCells, drawHand,
   MAKER, makerCells, drawMaker, drawSpotlight, drawDemo, DEMO, DEMO_DONE, demoLayout, signCell, SIGN, CARD, drawRipple,
+  lockedCells, visibleLocked, drawLocked, drawUnlock,
 } from './draw.js';
 import { findSpot, clear, ROOMY } from './place.js';
 import * as sound from './sound.js';
@@ -60,6 +61,10 @@ let nextId = 1;
 const sparks = [];
 const taught = store.get('wires2-taught-ids', []);  // puzzles whose guide has been done
 const shown = store.get('wires2-shown', []);    // kinds of part whose show has been seen
+// tools that have come out of the locked cupboard
+const met = store.get('wires2-met', null) || [...new Set(PUZZLES.filter((p, i) => i === 0 || done[i]).flatMap((p) => p.shelf.map(toolKey)))];
+let unlock = null;     // { age, items: [{ item, from }], teach }: tools coming out now
+let wiggle = null;     // { item, age }: a locked tool that was tapped
 let guiding = false;   // this puzzle's guide is running
 let demo = null;       // { kind, age }: the little show of a new part
 let party = null, party2 = null; // the celebration on screen
@@ -93,7 +98,7 @@ function load(key) {
   progress = 0; finished = false; caught = 0; lampRun = 0; blinks = 0; lampWas = false;
   spawnIn = 0.3; celebrate = 0; idle = 0; makerChosen = [];
   party = null; party2 = null; demo = null; guiding = false;
-  finale = false;
+  finale = false; unlock = null; wiggle = null;
   if (isMaker()) { puzzle = null; machine = makeMachine([]); shelf = []; return; }
   if (isRoom()) {
     puzzle = null; machine = makeMachine([]); shelf = []; room = makeRoom();
@@ -113,11 +118,45 @@ function load(key) {
     const b = builds.get(key);
     if (b) ({ machine, shelf } = b);
     else { machine = makeMachine(puzzle.grabber ? [GRABBER] : []); shelf = [...puzzle.shelf]; }
-    if (puzzle.teach && !shown.includes(puzzle.teach)) demo = newDemo(puzzle.teach);
+    const teach = puzzle.teach && !shown.includes(puzzle.teach) ? puzzle.teach : null;
+    if (typeof key === 'number') unlockTools(teach);
+    if (teach && !unlock) demo = newDemo(teach);
     guiding = !!(puzzle.guide && typeof key === 'number' && !taught.includes(puzzle.id) && !b);
   }
   nextId = 1 + Math.max(0, ...machine.parts.map((p) => +String(p.id).replace(/\D/g, '') || 0));
 }
+
+// Tools this puzzle brings for the first time come out of the cupboard,
+// and only then does the try-it card open.
+const UNLOCK = 1.7;
+function unlockTools(teach) {
+  const items = [];
+  for (const item of puzzle.shelf) {
+    const k = toolKey(item);
+    if (met.includes(k)) continue;
+    met.push(k);
+    const from = lockedCells().find((c) => toolKey(c.item) === k);
+    if (from) items.push({ item, from });
+  }
+  store.set('wires2-met', met);
+  if (items.length) unlock = { age: 0, items, teach };
+}
+function stepUnlock(dt) {
+  if (wiggle && (wiggle.age += dt) > 0.5) wiggle = null;
+  if (!unlock) return;
+  const was = unlock.age;
+  unlock.age += dt;
+  if (was < 0.4 && unlock.age >= 0.4) {
+    sound.ding();
+    for (const u of unlock.items) burst(u.from.x, u.from.y, 8, ['#ffc93c', '#ffffff', '#ff9f1c']);
+  }
+  if (unlock.age < UNLOCK) return;
+  const { teach } = unlock;
+  unlock = null; idle = 0; sound.snap(); hop(buddy);
+  if (teach) demo = newDemo(teach);
+}
+const usedSlots = () => shelfSlots(puzzle.shelf).length;
+const lockedShown = () => (typeof mode === 'number' ? visibleLocked(LOCKABLE.filter((i) => !met.includes(toolKey(i))), usedSlots()) : []);
 
 function saveBench() {
   if (!isBench()) return;
@@ -327,8 +366,9 @@ function update(dt) {
   tickIn -= dt;
   if (tickIn <= 0) { tick(machine, toyAtSpot()); tickIn = 0.06; }
   glideParts(dt);
+  stepUnlock(dt);
   // while a step is being shown, nothing else moves to draw the eye
-  if (hasBelt() && !(guiding && (demo || currentStep()))) moveToys(dt);
+  if (hasBelt() && !(guiding && (demo || unlock || currentStep()))) moveToys(dt);
   if (hasGrabber()) moveArm(dt);
   checkLampGoals(dt);
   if (demo) {
@@ -387,7 +427,7 @@ function stepDone(st) {
 }
 let guideAt = -1;
 function currentStep() {
-  if (!guiding || demo || finished) return null;
+  if (!guiding || demo || unlock || finished) return null;
   return puzzle.guide.find((st) => !stepDone(st)) || null;
 }
 function updateGuide() {
@@ -484,7 +524,7 @@ function handAt(a, b, t) {
 
 // ---- the show-me hand, for the first puzzles --------------------------------
 function hint() {
-  if (guiding || demo || drag) return null;
+  if (guiding || demo || unlock || drag) return null;
   if (isMaker()) {
     // tap some toys, then the tick
     if (!makerChosen.length && idle > 2) { const c = makerCells()[0]; return { a: c, b: c }; }
@@ -603,6 +643,7 @@ canvas.addEventListener('pointerdown', (e) => {
     }
   }
   if (demo) { demoTap(p); return; }
+  if (unlock) return; // a moment, while the new tool comes out
   if (isMaker()) { makerTap(p); return; }
   if (isRoom()) {
     const hit = tapRoom(room, p, time);
@@ -629,6 +670,8 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   if (p.x < shelfRight() && p.y > SHELF.y && p.y < SHELF.y + SHELF.h) {
+    const locked = lockedShown().find((c) => Math.abs(c.x - p.x) < 32 && Math.abs(c.y - p.y) < 27);
+    if (locked) { wiggle = { item: locked.item, age: 0 }; sound.click(); hop(buddy); return; } // not yet
     const cells = shelfCells(shelfSlots(shelf));
     const c = cells.reduce((m, x) => (!m || dist(x, p) < dist(m, p) ? x : m), null);
     if (c && dist(c, p) < 80 && c.count) {
@@ -753,7 +796,8 @@ function draw() {
   } else if (isRoom()) {
     drawRoom(ctx, room, time, done.filter(Boolean).length, { drawToy, starPath });
   } else {
-    drawShelf(ctx, shelfSlots(shelf), time, isBench());
+    drawShelf(ctx, shelfSlots(shelf), time, isBench(), unlock ? unlock.items.map((u) => u.item) : []);
+    drawLocked(ctx, lockedShown(), time, wiggle);
     if (puzzle && !catching) drawGoalCard(ctx, puzzle, progress, currentStep() ? 0 : time);
   }
 
@@ -778,6 +822,13 @@ function draw() {
     drawArm(ctx, g, a.x, a.y, a.closed);
   }
 
+  if (unlock) {
+    const cells = shelfCells(shelfSlots(shelf));
+    for (const u of unlock.items) {
+      const c = cells.find((c) => c.item === u.item);
+      if (c) drawUnlock(ctx, u.from, c, unlock.age, time);
+    }
+  }
   drawTop(ctx, mode, done, custom.length, time);
   const st = currentStep(), pts = st && stepPoints(st);
   if (pts && !drag) {
@@ -856,7 +907,7 @@ window.wires = {
   get progress() { return progress; }, get proof() { return proof; }, load,
   // run the game forward by `secs` without waiting for the screen
   advance(secs) { for (let i = 0; i < secs * 60; i++) update(1 / 60); draw(); },
-  get guiding() { return guiding; }, get demo() { return demo; }, get step() { return currentStep(); }, buddy,
+  get guiding() { return guiding; }, get demo() { return demo; }, get unlock() { return unlock; }, get step() { return currentStep(); }, buddy,
 };
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

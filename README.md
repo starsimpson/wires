@@ -29,6 +29,9 @@ symbols, and each part shows what it does with a picture.
   needed, so there is a choice to make. Drag a part back onto the shelf to
   put it away. A part let go on top of another glides off to a clear spot,
   so nothing gets buried.
+- **Tools still to come** wait in a locked cupboard at the bottom of the
+  shelf, small and grey (they wobble if tapped). When a puzzle brings a new
+  one, it gets its colours and floats up to its place on the shelf.
 - **Drag from a part's plug** (the round dot on its right) **to another
   part's socket** (on its left) to join them with a wire. Letting go
   anywhere on the other part works too. Drag a wire's end
@@ -37,9 +40,8 @@ symbols, and each part shows what it does with a picture.
   the machine is "thinking". A gate's input lines turn orange when they are on.
 - **Parts:**
   - a switch (tap it): grey when off, lit up when on;
-  - **matchers**, boxes with a window: a shape cut-out for a shape, a
-    paintbrush and a stroke of paint for a colour. A colour matcher glows
-    when it sees its colour; a shape matcher also shows the toy in its hole. When the toy in front matches, the box glows and the
+  - **matchers**, boxes with a window: a shape cut-out for a shape; a ball,
+    a block and a star, all one colour, for a colour. When the toy in front matches, the box glows and the
     toy shows in the window. Matchers with a purple round-arrow badge
     (on the workbench and in made-up puzzles) change what they look for
     when tapped; on the shelf they slowly show each thing they can look

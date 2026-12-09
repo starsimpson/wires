@@ -1,6 +1,6 @@
 // Drawing the workshop, parts, wires and toys, in board units (1000 × 750).
 import { KINDS, inputPort, outputPort, ALL_TOYS } from './circuit.js';
-import { shelfSee } from './puzzles.js';
+import { shelfSee, LOCKABLE } from './puzzles.js';
 
 export const W = 1000;
 export const H = 750;
@@ -10,7 +10,7 @@ export const BASKET = { x: 880, y: 600 };
 export const CARD = { x: 725, y: 75, w: 255, h: 180 };
 export const SHELF = { x: 10, y: 80, w: 220, h: 530 };
 
-const TOY_COLORS = { red: '#e63946', blue: '#3a86ff', yellow: '#ffc93c' };
+const TOY_COLORS = { red: '#e63946', blue: '#3a86ff', yellow: '#ffc93c', grey: '#a4acb7' };
 const FONT = 'ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
 
 export function rrect(ctx, x, y, w, h, r) {
@@ -45,25 +45,13 @@ export function shapePath(ctx, shape, x, y, r) {
   else starPath(ctx, x, y, r * 1.15);
 }
 
-// A paintbrush loaded with paint, and the stroke it just made.
-export function drawBrush(ctx, x, y, color) {
-  ctx.save();
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = color; ctx.lineWidth = 13;
-  ctx.beginPath(); ctx.moveTo(x - 20, y + 22);
-  ctx.bezierCurveTo(x - 4, y + 12, x + 10, y + 30, x + 28, y + 20); ctx.stroke();
-  // handle, metal band, bristles
-  ctx.strokeStyle = '#c98f45'; ctx.lineWidth = 8;
-  ctx.beginPath(); ctx.moveTo(x + 30, y - 30); ctx.lineTo(x + 2, y - 2); ctx.stroke();
-  ctx.strokeStyle = '#aab3bf'; ctx.lineWidth = 11; ctx.lineCap = 'butt';
-  ctx.beginPath(); ctx.moveTo(x + 3, y - 3); ctx.lineTo(x - 5, y + 5); ctx.stroke();
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(x - 10, y); ctx.lineTo(x, y + 10);
-  ctx.quadraticCurveTo(x - 8, y + 18, x - 21, y + 21);
-  ctx.quadraticCurveTo(x - 18, y + 8, x - 10, y);
-  ctx.closePath(); ctx.fill();
-  ctx.restore();
+// What a colour matcher catches: a ball, a block and a star, all that
+// colour. When a toy matches, its own shape stands out from the other two.
+function drawTrio(ctx, x, y, color, match) {
+  [['ball', -17, -15], ['block', 17, -15], ['star', 0, 17]].forEach(([shape, dx, dy]) => {
+    const it = match && match.shape === shape;
+    drawToy(ctx, { color, shape }, x + dx, y + dy, it ? 19 : 14, match && !it ? 0.3 : 1);
+  });
 }
 
 export function drawToy(ctx, toy, x, y, r = 28, alpha = 1) {
@@ -246,31 +234,30 @@ export function drawPart(ctx, part, ins, t, opts = {}) {
       break;
     }
     case 'eye': {
-      // A matcher: its window shows the one thing it matches. A colour is a
-      // paintbrush and a stroke of that paint; a shape is a hole cut in a
-      // board, like a shape sorter. When the toy in front matches, the box
-      // glows (and a shape's toy shows in its hole).
+      // A matcher: its window shows the one thing it matches. A colour is
+      // a ball, a block and a star, all that colour; a shape is a hole cut in
+      // a board, like a shape sorter. When the toy in front matches, the box
+      // glows and the toy shows in the window.
       const see = part.see || {};
       if (part.out) { ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 0; }
       fillR(ctx, left, top, k.w, k.h, 20, part.out ? '#ffc93c' : '#596273');
       ctx.shadowColor = 'transparent';
       const wx = left + 11, wy = top + 11, ww = k.w - 22;
       if (see.shape) {
-        fillR(ctx, wx, wy, ww, ww, 12, '#e0b77a');
-        ctx.fillStyle = 'rgba(120,80,30,0.25)';
+        fillR(ctx, wx, wy, ww, ww, 12, opts.locked ? '#d5dbe3' : '#e0b77a');
+        ctx.fillStyle = opts.locked ? 'rgba(80,90,110,0.2)' : 'rgba(120,80,30,0.25)';
         for (let i = 1; i < 4; i++) ctx.fillRect(wx + 4, wy + i * ww / 4, ww - 8, 2);
         shapePath(ctx, see.shape, x, y, 24);
-        ctx.fillStyle = '#3b2a1a'; ctx.fill();
+        ctx.fillStyle = opts.locked ? '#596273' : '#3b2a1a'; ctx.fill();
       } else {
         fillR(ctx, wx, wy, ww, ww, 12, '#ffffff');
         if (see.color) {
-          drawBrush(ctx, x, y, TOY_COLORS[see.color]);
+          drawTrio(ctx, x, y, opts.locked ? 'grey' : see.color, part.out && opts.toy);
         } else {
           ctx.setLineDash([6, 6]); ctx.lineWidth = 4; ctx.strokeStyle = '#9aa3ad';
           ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         }
       }
-      // a toy that fits shows in a shape's hole; a colour just glows
       if (part.out && opts.toy && see.shape) drawToy(ctx, opts.toy, x, y, 24);
       if (part.tunable || (part.item && part.item.tunable)) {
         // a round-arrow badge: tap me to change what I look for
@@ -682,7 +669,58 @@ export function shelfCells(slots) {
   }));
 }
 
-export function drawShelf(ctx, slots, t, unlimited) {
+// The tools still to come, in a cupboard at the bottom of the shelf: small
+// and grey. Each has its own place, so nothing shifts as they come out.
+// Rows the loose parts need (used: how many kinds are on the shelf) are
+// left out.
+const LOCK_ROW = 54;
+export function lockedCells() {
+  const bottom = SHELF.y + SHELF.h - 8, rows = Math.ceil(LOCKABLE.length / 2);
+  return LOCKABLE.map((item, i) => ({
+    item, x: SHELF.x + 38 + (i % 2) * 64, y: bottom - (rows - Math.floor(i / 2) - 0.5) * LOCK_ROW, scale: 0.33,
+  }));
+}
+export function visibleLocked(locked, used) {
+  const top = SHELF.y + 20 + used * 86;
+  return lockedCells().filter((c) => locked.includes(c.item) && c.y - LOCK_ROW / 2 >= top);
+}
+
+export function drawLocked(ctx, cells, t, wiggle) {
+  if (!cells.length) return;
+  const top = Math.min(...cells.map((c) => c.y)) - LOCK_ROW / 2, bottom = SHELF.y + SHELF.h - 6;
+  fillR(ctx, SHELF.x + 6, top, 128, bottom - top, 14, '#d3dae1');
+  for (const c of cells) {
+    ctx.save();
+    ctx.globalAlpha = 0.6;
+    ctx.translate(c.x, c.y);
+    if (wiggle && wiggle.item === c.item) ctx.rotate(Math.sin(wiggle.age * 30) * 0.2 * Math.max(0, 1 - wiggle.age / 0.5));
+    ctx.scale(c.scale, c.scale); ctx.translate(-c.x, -c.y);
+    drawPart(ctx, { ...c.item, x: c.x, y: c.y, out: false, phase: (t * 0.15) % 1 }, [false, false], t, { locked: true });
+    ctx.restore();
+  }
+  // one padlock for the whole cupboard
+  const x = SHELF.x + 70, y = top + 2;
+  ctx.lineWidth = 4; ctx.strokeStyle = '#7b8592';
+  ctx.beginPath(); ctx.arc(x, y - 5, 6, Math.PI, 0); ctx.stroke();
+  fillR(ctx, x - 10, y - 5, 20, 15, 4, '#7b8592');
+  ctx.beginPath(); ctx.arc(x, y + 2, 2.5, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+}
+
+// A tool coming out of the cupboard: it shakes, gets its colours, and
+// floats up to its place on the shelf (c). age is in seconds.
+export function drawUnlock(ctx, from, c, age, t) {
+  const p = Math.max(0, Math.min(1, (age - 0.6) / 0.9)), e = p * p * (3 - 2 * p);
+  const x = from.x + (c.x - from.x) * e + Math.sin(e * Math.PI) * 60, y = from.y + (c.y - from.y) * e;
+  const s = from.scale + (c.scale - from.scale) * e + Math.sin(e * Math.PI) * 0.25;
+  ctx.save();
+  ctx.translate(x, y);
+  if (age < 0.6) ctx.rotate(Math.sin(age * 34) * 0.2);
+  ctx.scale(s, s); ctx.translate(-x, -y);
+  drawPart(ctx, { ...c.item, x, y, out: false }, [false, false], t, { locked: age < 0.4 });
+  ctx.restore();
+}
+
+export function drawShelf(ctx, slots, t, unlimited, hide = []) {
   const cells = shelfCells(slots);
   const cols = slots.length > 6 ? 2 : 1;
   const w = cols === 1 ? 140 : SHELF.w;
@@ -691,6 +729,7 @@ export function drawShelf(ctx, slots, t, unlimited) {
   ctx.fillStyle = '#c9a477';
   for (const c of cells) ctx.fillRect(c.x - 52, c.y + 34, 104, 6);
   for (const c of cells) {
+    if (hide.includes(c.item)) continue;
     ctx.save();
     ctx.globalAlpha = c.count ? 1 : 0.25;
     ctx.translate(c.x, c.y); ctx.scale(c.scale, c.scale); ctx.translate(-c.x, -c.y);

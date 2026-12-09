@@ -125,6 +125,14 @@ export const ALL_PARTS = [
   { kind: 'lamp' }, { kind: 'bell' },
 ];
 
+// The tools that come along after the first puzzle, in order. Until a
+// puzzle brings them, they wait in the locked cupboard under the shelf.
+export const LOCKABLE = [
+  { kind: 'clock' }, eye(red), eye(star), { kind: 'yes' }, { kind: 'not' }, { kind: 'and' }, { kind: 'or' }, { kind: 'flipflop' },
+];
+// Matchers are two tools, one for colours and one for shapes.
+export const toolKey = (item) => (item.kind === 'eye' ? (item.see.color ? 'color' : 'shape') : item.kind);
+
 // The shelf for puzzles made in the puzzle maker: enough to build any
 // choice of toys. A matcher's plug can feed many wires, so six matchers
 // (three colours, three shapes) are all that's ever needed; any choice is
